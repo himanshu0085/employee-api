@@ -1,91 +1,98 @@
 pipeline {
     agent none
-    tools {
-        go 'go1.22'
-    }
     environment {
-        AWS_REGION = 'us-east-1'
-        TF_DIR = 'terraform'
-        DOCKER_IMAGE = 'himanshu085/employee-service'
-        GOCACHE = "${env.WORKSPACE}/.cache/go-build"
+        DOCKER_REGISTRY = 'your-dockerhub-or-ecr-repo' // Replace with your registry
+        IMAGE_NAME = 'employee-api'
+        IMAGE_TAG = "v${env.BUILD_NUMBER}"
+        TERRAFORM_DIR = 'terraform'
     }
 
     stages {
-
         stage('Checkout Code') {
-            agent { docker { image 'alpine/git:latest' } }
+            agent { label 'master' }
             steps {
                 echo "Cloning Employee API repository..."
-                git branch: 'main', url: 'https://github.com/OT-MICROSERVICES/employee-api.git', credentialsId: 'git-credential'
+                checkout([$class: 'GitSCM',
+                    branches: [[name: '*/main']],
+                    userRemoteConfigs: [[url: 'https://github.com/OT-MICROSERVICES/employee-api.git', credentialsId: 'git-credential']]
+                ])
             }
         }
 
         stage('Build') {
-            agent { docker { image 'golang:1.22-alpine'; args '-u 1000:1000' } }
+            agent { docker { image 'golang:1.22-alpine'; args '-u root' } }
+            environment {
+                GOCACHE = "${env.WORKSPACE}/.cache/go-build"
+            }
             steps {
                 echo "Building Employee API..."
-                sh 'mkdir -p ${GOCACHE}'
-                sh 'export GOCACHE=${GOCACHE} && CGO_ENABLED=0 GOOS=linux go build -o employee-api .'
+                sh '''
+                    mkdir -p $GOCACHE
+                    export GOCACHE=$GOCACHE
+                    CGO_ENABLED=0 GOOS=linux go build -o employee-api .
+                '''
             }
         }
 
         stage('Unit Tests') {
-            agent { docker { image 'golang:1.22-alpine'; args '-u 1000:1000' } }
+            agent { docker { image 'golang:1.22-alpine'; args '-u root' } }
+            environment {
+                GOCACHE = "${env.WORKSPACE}/.cache/go-build"
+            }
             steps {
-                echo "Running unit tests..."
-                sh 'export GOCACHE=${GOCACHE} && go test ./...'
+                echo "Running Unit Tests..."
+                sh '''
+                    export GOCACHE=$GOCACHE
+                    go test ./...
+                '''
             }
         }
 
         stage('Dockerize & Push') {
-            agent { docker { image 'docker:24.0.2'; args '--privileged -v /var/run/docker.sock:/var/run/docker.sock' } }
-            environment {
-                IMAGE_TAG = "${env.BUILD_ID}"
-                IMAGE_FULL = "${DOCKER_IMAGE}:${IMAGE_TAG}"
-            }
+            agent { docker { image 'docker:24-dind'; args '--privileged' } }
             steps {
-                withCredentials([usernamePassword(credentialsId:'docker-hub-credentials', usernameVariable:'DOCKER_USER', passwordVariable:'DOCKER_PASS')]) {
-                    echo "Logging into Docker Hub..."
-                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
-                    echo "Building Docker image..."
-                    sh 'docker build -t ${IMAGE_FULL} .'
-                    echo "Pushing Docker image..."
-                    sh 'docker push ${IMAGE_FULL}'
+                echo "Building Docker image..."
+                sh """
+                    docker build -t ${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG} .
+                    docker push ${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}
+                """
+            }
+        }
+
+        stage('Infra Provisioning') {
+            agent { docker { image 'hashicorp/terraform:1.6.3' } }
+            steps {
+                dir("${TERRAFORM_DIR}") {
+                    echo "Running Terraform plan & apply..."
+                    sh '''
+                        terraform init -input=false
+                        terraform plan -out=tfplan -input=false
+                        terraform apply -input=false tfplan
+                    '''
                 }
             }
         }
 
-        stage('Terraform Apply') {
-            agent { docker { image 'hashicorp/terraform:1.6.8' } }
-            environment {
-                TF_VAR_app_image = "${DOCKER_IMAGE}:${env.BUILD_ID}"
-            }
+        stage('Deploy') {
+            agent { docker { image 'python:3.12-alpine' } }
             steps {
-                withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-creds']]) {
-                    dir("${TF_DIR}") {
-                        echo "Initializing Terraform..."
-                        sh 'terraform init -input=false'
-                        echo "Applying Terraform..."
-                        sh 'terraform apply -auto-approve -input=false'
-                        echo "Exporting Terraform outputs..."
-                        sh 'terraform output -json > ../tf_outputs.json'
-                    }
-                }
+                echo "Deploying Employee API to App Layer..."
+                sh 'python deploy_app.py' // Replace with your actual deployment logic if needed
             }
         }
 
         stage('Post-Deployment Validation') {
-            agent { docker { image 'curlimages/curl:8.4.0' } }
+            agent { docker { image 'curlimages/curl:8.3.0' } }
             steps {
-                script {
-                    def outputs = readJSON file: 'tf_outputs.json'
-                    def alb_dns = outputs.alb_dns.value
-                    echo "Running smoke test on http://${alb_dns}/health"
-                    sh """
-                        sleep 20
-                        curl -fsS http://${alb_dns}/health || (echo 'Health check failed' && exit 1)
-                    """
-                }
+                echo "Running smoke tests..."
+                sh '''
+                    STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://app-layer-endpoint/health)
+                    if [ "$STATUS" != "200" ]; then
+                        echo "Health check failed!"
+                        exit 1
+                    fi
+                    echo "Health check passed!"
+                '''
             }
         }
     }
