@@ -4,7 +4,7 @@ pipeline {
         GIT_REPO = "https://github.com/OT-MICROSERVICES/employee-api.git"
         GIT_CRED = "git-credential"
         DOCKER_IMAGE = "employee-api:latest"
-        DOCKER_REGISTRY = "your-dockerhub-or-ecr" // Replace with your registry
+        DOCKER_REGISTRY = "himanshu085/employee-service" // Replace with your registry
         TERRAFORM_DIR = "infra"
     }
     stages {
