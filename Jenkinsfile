@@ -1,97 +1,106 @@
 pipeline {
     agent none
     environment {
-        DOCKER_REGISTRY = 'your-dockerhub-or-ecr-repo' // Replace with your registry
-        IMAGE_NAME = 'employee-api'
-        IMAGE_TAG = "v${env.BUILD_NUMBER}"
-        TERRAFORM_DIR = 'terraform'
+        GIT_REPO = "https://github.com/OT-MICROSERVICES/employee-api.git"
+        GIT_CRED = "git-credential"
+        DOCKER_IMAGE = "employee-api:latest"
+        DOCKER_REGISTRY = "your-dockerhub-or-ecr" // Replace with your registry
+        TERRAFORM_DIR = "infra"
     }
-
     stages {
+
         stage('Checkout Code') {
-            agent { label 'master' }
+            agent any
             steps {
                 echo "Cloning Employee API repository..."
                 checkout([$class: 'GitSCM',
                     branches: [[name: '*/main']],
-                    userRemoteConfigs: [[url: 'https://github.com/OT-MICROSERVICES/employee-api.git', credentialsId: 'git-credential']]
+                    userRemoteConfigs: [[url: "${GIT_REPO}", credentialsId: "${GIT_CRED}"]]
                 ])
             }
         }
 
         stage('Build') {
-            agent { docker { image 'golang:1.22-alpine'; args '-u root' } }
-            environment {
-                GOCACHE = "${env.WORKSPACE}/.cache/go-build"
+            agent {
+                docker {
+                    image 'golang:1.22-alpine'
+                    args '-u 0:0' // run as root to avoid permission issues
+                }
             }
             steps {
                 echo "Building Employee API..."
                 sh '''
-                    mkdir -p $GOCACHE
-                    export GOCACHE=$GOCACHE
+                    go mod tidy
                     CGO_ENABLED=0 GOOS=linux go build -o employee-api .
                 '''
             }
         }
 
         stage('Unit Tests') {
-            agent { docker { image 'golang:1.22-alpine'; args '-u root' } }
-            environment {
-                GOCACHE = "${env.WORKSPACE}/.cache/go-build"
+            agent {
+                docker {
+                    image 'golang:1.22-alpine'
+                    args '-u 0:0'
+                }
             }
             steps {
                 echo "Running Unit Tests..."
-                sh '''
-                    export GOCACHE=$GOCACHE
-                    go test ./...
-                '''
+                sh 'go test ./... -v'
             }
         }
 
         stage('Dockerize & Push') {
-            agent { docker { image 'docker:24-dind'; args '--privileged' } }
+            agent {
+                docker {
+                    image 'docker:24.0.5' // docker CLI inside container
+                    args '--privileged -v /var/run/docker.sock:/var/run/docker.sock'
+                }
+            }
             steps {
                 echo "Building Docker image..."
-                sh """
-                    docker build -t ${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG} .
-                    docker push ${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}
-                """
+                sh '''
+                    docker build -t ${DOCKER_IMAGE} .
+                    docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}/${DOCKER_IMAGE}
+                    docker push ${DOCKER_REGISTRY}/${DOCKER_IMAGE}
+                '''
             }
         }
 
         stage('Infra Provisioning') {
-            agent { docker { image 'hashicorp/terraform:1.6.3' } }
+            agent {
+                docker {
+                    image 'hashicorp/terraform:1.6.4'
+                    args '-u 0:0'
+                }
+            }
             steps {
                 dir("${TERRAFORM_DIR}") {
-                    echo "Running Terraform plan & apply..."
-                    sh '''
-                        terraform init -input=false
-                        terraform plan -out=tfplan -input=false
-                        terraform apply -input=false tfplan
-                    '''
+                    echo "Initializing Terraform..."
+                    sh 'terraform init'
+                    echo "Planning Terraform changes..."
+                    sh 'terraform plan -out=tfplan'
+                    echo "Applying Terraform..."
+                    sh 'terraform apply -auto-approve tfplan'
                 }
             }
         }
 
         stage('Deploy') {
-            agent { docker { image 'python:3.12-alpine' } }
+            agent any
             steps {
                 echo "Deploying Employee API to App Layer..."
-                sh 'python deploy_app.py' // Replace with your actual deployment logic if needed
+                // Replace with actual deploy logic, e.g., ssh, ansible, or k8s
+                sh 'echo "Deploying employee-api..."'
             }
         }
 
         stage('Post-Deployment Validation') {
-            agent { docker { image 'curlimages/curl:8.3.0' } }
+            agent any
             steps {
-                echo "Running smoke tests..."
+                echo "Running Smoke Tests..."
                 sh '''
-                    STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://app-layer-endpoint/health)
-                    if [ "$STATUS" != "200" ]; then
-                        echo "Health check failed!"
-                        exit 1
-                    fi
-                    echo "Health check passed!"
+                    # Example health check
+                    curl -f http://your-app-url/health || exit 1
                 '''
             }
         }
@@ -103,10 +112,10 @@ pipeline {
             cleanWs()
         }
         success {
-            echo "✅ Pipeline completed successfully!"
+            echo "✅ Pipeline Succeeded!"
         }
         failure {
-            echo "❌ Pipeline failed!"
+            echo "❌ Pipeline Failed!"
         }
     }
 }
