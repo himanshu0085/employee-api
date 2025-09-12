@@ -1,13 +1,17 @@
 pipeline {
-    agent any
+    agent none
+    tools {
+        go 'go1.22'
+    }
     environment {
-        DOCKER_IMAGE = "himanshu085/employee-api"
-        AWS_REGION   = "us-east-1"
-        TF_DIR       = "terraform"
-        GOCACHE      = "${WORKSPACE}/.cache/go-build"
+        AWS_REGION = 'us-east-1'
+        TF_DIR = 'terraform'
+        DOCKER_IMAGE = 'himanshu085/employee-service'
+        GOCACHE = "${env.WORKSPACE}/.cache/go-build"
     }
 
     stages {
+
         stage('Checkout Code') {
             agent { docker { image 'alpine/git:latest' } }
             steps {
@@ -17,26 +21,26 @@ pipeline {
         }
 
         stage('Build') {
-            agent { docker { image 'golang:1.22-alpine'; args '-u root:root' } }
+            agent { docker { image 'golang:1.22-alpine'; args '-u 1000:1000' } }
             steps {
-                echo "Building Employee API service..."
+                echo "Building Employee API..."
                 sh 'mkdir -p ${GOCACHE}'
-                sh 'go build -o employee-api .'
+                sh 'export GOCACHE=${GOCACHE} && CGO_ENABLED=0 GOOS=linux go build -o employee-api .'
             }
         }
 
         stage('Unit Tests') {
-            agent { docker { image 'golang:1.22-alpine'; args '-u root:root' } }
+            agent { docker { image 'golang:1.22-alpine'; args '-u 1000:1000' } }
             steps {
-                echo "Running Unit Tests..."
-                sh 'go test ./...'
+                echo "Running unit tests..."
+                sh 'export GOCACHE=${GOCACHE} && go test ./...'
             }
         }
 
         stage('Dockerize & Push') {
             agent { docker { image 'docker:24.0.2'; args '--privileged -v /var/run/docker.sock:/var/run/docker.sock' } }
             environment {
-                IMAGE_TAG  = "${env.BUILD_ID}"
+                IMAGE_TAG = "${env.BUILD_ID}"
                 IMAGE_FULL = "${DOCKER_IMAGE}:${IMAGE_TAG}"
             }
             steps {
@@ -51,7 +55,7 @@ pipeline {
             }
         }
 
-        stage('Infra Provisioning') {
+        stage('Terraform Apply') {
             agent { docker { image 'hashicorp/terraform:1.6.8' } }
             environment {
                 TF_VAR_app_image = "${DOCKER_IMAGE}:${env.BUILD_ID}"
@@ -63,18 +67,10 @@ pipeline {
                         sh 'terraform init -input=false'
                         echo "Applying Terraform..."
                         sh 'terraform apply -auto-approve -input=false'
-                        echo "Saving Terraform outputs..."
+                        echo "Exporting Terraform outputs..."
                         sh 'terraform output -json > ../tf_outputs.json'
                     }
                 }
-            }
-        }
-
-        stage('Deploy') {
-            agent { docker { image 'python:3.12-alpine' } }
-            steps {
-                echo "Deploying Employee API to App Layer..."
-                sh 'python deploy_app.py'
             }
         }
 
@@ -83,11 +79,11 @@ pipeline {
             steps {
                 script {
                     def outputs = readJSON file: 'tf_outputs.json'
-                    def app_url = outputs.app_alb_dns.value
-                    echo "Running smoke test on http://${app_url}/health"
+                    def alb_dns = outputs.alb_dns.value
+                    echo "Running smoke test on http://${alb_dns}/health"
                     sh """
                         sleep 20
-                        curl -fsS http://${app_url}/health || (echo 'Health check failed' && exit 1)
+                        curl -fsS http://${alb_dns}/health || (echo 'Health check failed' && exit 1)
                     """
                 }
             }
@@ -99,7 +95,11 @@ pipeline {
             echo "Cleaning up workspace..."
             cleanWs()
         }
-        success { echo "✅ Pipeline completed successfully!" }
-        failure { echo "❌ Pipeline failed!" }
+        success {
+            echo "✅ Pipeline completed successfully!"
+        }
+        failure {
+            echo "❌ Pipeline failed!"
+        }
     }
 }
