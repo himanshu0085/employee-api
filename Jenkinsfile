@@ -81,8 +81,6 @@ pipeline {
 
   post {
     always {
-      agent any   // 👈 ensures post actions run in a workspace
-      steps {
         echo "Cleaning up workspace..."
         cleanWs()
       }
