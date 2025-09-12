@@ -81,9 +81,8 @@ pipeline {
 
   post {
     always {
-        echo "Cleaning up workspace..."
-        cleanWs()
-      }
+      echo "Cleaning up workspace..."
+      cleanWs()
     }
     success {
       echo "Pipeline completed successfully!"
@@ -92,3 +91,4 @@ pipeline {
       echo "Pipeline failed!"
     }
   }
+}
