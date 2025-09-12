@@ -10,7 +10,9 @@ pipeline {
     stage('Checkout') {
       steps {
         echo "Cloning repository..."
-        git branch: 'main', url: 'https://github.com/himanshu085/employee-api.git'
+        git branch: 'main', 
+            url: 'https://github.com/himanshu085/employee-api.git',
+            credentialsId: 'git-credential'  // <-- added credential
       }
     }
 
