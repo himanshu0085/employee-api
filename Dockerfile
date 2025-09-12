@@ -1,10 +1,7 @@
-FROM golang:1.20 as builder
-
-WORKDIR /go/src/employee-api
-
-COPY go.mod go.mod
-COPY go.sum go.sum
-
+# ---- Build Stage ----
+FROM golang:1.20-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
 RUN go mod download
 COPY client/ client/
 COPY config/ config/
@@ -15,13 +12,11 @@ COPY api/ api/
 COPY main.go main.go
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO111MODULE=on go build -a -o employee-api main.go
 
+# ---- Runtime Stage ----
 FROM alpine:3.18.0
-LABEL authors="Opstree Solution" \
-      contact="opensource@opstree.com" \
-      version="v0.1.0"
-
 WORKDIR /
-COPY employee-api .
+COPY --from=builder /app/employee-api .
 USER 65532:65532
-
+EXPOSE 8080
 ENTRYPOINT ["/employee-api"]
+
