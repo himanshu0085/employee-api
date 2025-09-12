@@ -1,7 +1,7 @@
 pipeline {
-  agent none   // 👈 No global agent, each stage runs in its own Docker container
+  agent none   // Each stage decides its own container
   tools {
-    go 'go1.22'   // 👈 Go plugin setup (will be available inside stages where agent = any)
+    go 'go1.22'
   }
   environment {
     AWS_REGION = 'us-east-1'
@@ -12,7 +12,7 @@ pipeline {
   stages {
 
     stage('Checkout') {
-      agent { docker { image 'alpine/git:latest' } }   // Fresh Git container
+      agent { docker { image 'alpine/git:latest' } }
       steps {
         echo "Cloning repository..."
         git branch: 'main', url: 'https://github.com/himanshu085/employee-api.git', credentialsId: 'git-credential'
@@ -20,7 +20,7 @@ pipeline {
     }
 
     stage('Build') {
-      agent { docker { image 'golang:1.22-alpine' } }   // Fresh Go container
+      agent { docker { image 'golang:1.22-alpine' } }
       steps {
         echo "Running tests..."
         sh 'go version'
@@ -49,7 +49,7 @@ pipeline {
     }
 
     stage('Terraform Apply') {
-      agent { docker { image 'hashicorp/terraform:1.6.8' } }   // Fresh Terraform container
+      agent { docker { image 'hashicorp/terraform:1.6.8' } }
       environment { 
         TF_VAR_app_image = "${DOCKER_IMAGE}:${env.BUILD_ID}" 
       }
@@ -66,7 +66,7 @@ pipeline {
     }
 
     stage('Smoke Test') {
-      agent { docker { image 'curlimages/curl:8.4.0' } }   // Fresh curl container
+      agent { docker { image 'curlimages/curl:8.4.0' } }
       steps {
         echo "Running smoke test..."
         sh '''
@@ -81,8 +81,11 @@ pipeline {
 
   post {
     always {
-      echo "Cleaning up workspace..."
-      cleanWs()
+      agent any   // 👈 ensures post actions run in a workspace
+      steps {
+        echo "Cleaning up workspace..."
+        cleanWs()
+      }
     }
     success {
       echo "Pipeline completed successfully!"
