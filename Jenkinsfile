@@ -92,4 +92,3 @@ pipeline {
       echo "Pipeline failed!"
     }
   }
-}
