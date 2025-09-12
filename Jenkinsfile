@@ -1,36 +1,30 @@
 pipeline {
     agent any
     environment {
-        DOCKER_IMAGE = "himanshu085/ot-ms"      // Docker Hub or ECR image
+        DOCKER_IMAGE = "himanshu085/employee-api"
         AWS_REGION   = "us-east-1"
         TF_DIR       = "terraform"
-        GOCACHE      = "${WORKSPACE}/.cache/go-build" // Go build cache inside workspace
+        GOCACHE      = "${WORKSPACE}/.cache/go-build"
     }
 
     stages {
-
-        // --------------------------
         stage('Checkout Code') {
             agent { docker { image 'alpine/git:latest' } }
             steps {
-                echo "Cloning OT-MS repository..."
-                git branch: 'main', 
-                    url: 'https://github.com/himanshu085/employee-api.git', 
-                    credentialsId: 'git-credential'
+                echo "Cloning Employee API repository..."
+                git branch: 'main', url: 'https://github.com/OT-MICROSERVICES/employee-api.git', credentialsId: 'git-credential'
             }
         }
 
-        // --------------------------
         stage('Build') {
             agent { docker { image 'golang:1.22-alpine'; args '-u root:root' } }
             steps {
-                echo "Building OT-MS service..."
+                echo "Building Employee API service..."
                 sh 'mkdir -p ${GOCACHE}'
-                sh 'go build -o ot-ms .'
+                sh 'go build -o employee-api .'
             }
         }
 
-        // --------------------------
         stage('Unit Tests') {
             agent { docker { image 'golang:1.22-alpine'; args '-u root:root' } }
             steps {
@@ -39,7 +33,6 @@ pipeline {
             }
         }
 
-        // --------------------------
         stage('Dockerize & Push') {
             agent { docker { image 'docker:24.0.2'; args '--privileged -v /var/run/docker.sock:/var/run/docker.sock' } }
             environment {
@@ -58,7 +51,6 @@ pipeline {
             }
         }
 
-        // --------------------------
         stage('Infra Provisioning') {
             agent { docker { image 'hashicorp/terraform:1.6.8' } }
             environment {
@@ -78,16 +70,14 @@ pipeline {
             }
         }
 
-        // --------------------------
         stage('Deploy') {
             agent { docker { image 'python:3.12-alpine' } }
             steps {
-                echo "Deploying OT-MS to App Layer..."
-                sh 'python deploy_app.py'  // Replace with your deployment logic (Ansible / ECS / K8s)
+                echo "Deploying Employee API to App Layer..."
+                sh 'python deploy_app.py'
             }
         }
 
-        // --------------------------
         stage('Post-Deployment Validation') {
             agent { docker { image 'curlimages/curl:8.4.0' } }
             steps {
