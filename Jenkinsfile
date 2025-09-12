@@ -1,7 +1,7 @@
 pipeline {
     agent any
     environment {
-        DOCKER_IMAGE = "himanshu085/ot-ms"      // Replace with your registry
+        DOCKER_IMAGE = "himanshu085/ot-ms"      // Docker Hub or ECR image
         AWS_REGION   = "us-east-1"
         TF_DIR       = "terraform"
         GOCACHE      = "${WORKSPACE}/.cache/go-build" // Go build cache inside workspace
@@ -83,7 +83,7 @@ pipeline {
             agent { docker { image 'python:3.12-alpine' } }
             steps {
                 echo "Deploying OT-MS to App Layer..."
-                sh 'python deploy_app.py'  // Your deployment logic (Ansible / ECS / K8s)
+                sh 'python deploy_app.py'  // Replace with your deployment logic (Ansible / ECS / K8s)
             }
         }
 
@@ -106,10 +106,8 @@ pipeline {
 
     post {
         always {
-            node {
-                echo "Cleaning up workspace..."
-                cleanWs()
-            }
+            echo "Cleaning up workspace..."
+            cleanWs()
         }
         success { echo "✅ Pipeline completed successfully!" }
         failure { echo "❌ Pipeline failed!" }
