@@ -7,7 +7,7 @@ pipeline {
   }
   stages {
     stage('Checkout') {
-      agent { docker { image 'alpine/git:2.40.0' } }
+      agent { docker { image 'alpine/git:latest' } }
       steps { git branch: 'main', url: 'https://github.com/OT-MICROSERVICES/employee-api.git' }
     }
     stage('Build') {
