@@ -5,8 +5,9 @@ pipeline {
         GIT_CRED        = "git-credential"
         DOCKER_IMAGE    = "employee-api:latest"
         DOCKER_REGISTRY = "himanshu085/employee-service"
-        DOCKER_CRED     = "docker-hub-credentials"   // Jenkins credential ID
+        DOCKER_CRED     = "docker-hub-credentials"
         TERRAFORM_DIR   = "terraform"
+        APP_HEALTHCHECK = "http://localhost:8080/health"   // fallback if no terraform output
     }
 
     stages {
@@ -55,13 +56,21 @@ pipeline {
 
         stage('Infra Provisioning') {
             steps {
-                dir("${TERRAFORM_DIR}") {
-                    echo "Running Terraform..."
-                    sh '''
-                        terraform init
-                        terraform plan -out=tfplan
-                        terraform apply -auto-approve tfplan
-                    '''
+                withCredentials([
+                    string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+                ]) {
+                    dir("${TERRAFORM_DIR}") {
+                        echo "Running Terraform..."
+                        sh '''
+                            export AWS_DEFAULT_REGION=us-east-1
+                            terraform init
+                            terraform plan -out=tfplan
+                            terraform apply -auto-approve tfplan
+                            # Save output (like LB DNS or EC2 public IP) to file
+                            terraform output -raw app_url > ../app_url.txt || echo "${APP_HEALTHCHECK}" > ../app_url.txt
+                        '''
+                    }
                 }
             }
         }
@@ -75,8 +84,11 @@ pipeline {
 
         stage('Post-Deployment Validation') {
             steps {
-                echo "Smoke test..."
-                sh 'curl -f http://your-app-url/health || exit 1'
+                script {
+                    def healthUrl = readFile('app_url.txt').trim()
+                    echo "Running smoke test on ${healthUrl} ..."
+                    sh "curl -f ${healthUrl} || exit 1"
+                }
             }
         }
     }
