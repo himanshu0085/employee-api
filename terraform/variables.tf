@@ -18,24 +18,26 @@ variable "vpc_cidr" {
   default = "10.10.0.0/16"
 }
 
+# Public subnets (non-overlapping)
 variable "public_subnet_cidr_a" {
   type    = string
-  default = "10.10.1.0/24"
+  default = "10.10.10.0/24"
 }
 
 variable "public_subnet_cidr_b" {
   type    = string
-  default = "10.10.3.0/24"
+  default = "10.10.20.0/24"
 }
 
+# Private subnets (non-overlapping)
 variable "private_subnet_cidr_a" {
   type    = string
-  default = "10.10.2.0/24"
+  default = "10.10.30.0/24"
 }
 
 variable "private_subnet_cidr_b" {
   type    = string
-  default = "10.10.4.0/24"
+  default = "10.10.40.0/24"
 }
 
 variable "app_instance_type" {
