@@ -13,12 +13,20 @@ resource "aws_vpc" "main" {
 # -----------------------------
 # 2. Subnets
 # -----------------------------
-resource "aws_subnet" "public" {
+resource "aws_subnet" "public_a" {
   vpc_id                  = aws_vpc.main.id
-  cidr_block              = var.public_subnet_cidr
+  cidr_block              = var.public_subnet_cidr_a
   map_public_ip_on_launch = true
   availability_zone       = "us-east-1a"
-  tags = { Name = "${var.project}-${var.environment}-public-subnet" }
+  tags = { Name = "${var.project}-${var.environment}-public-subnet-a" }
+}
+
+resource "aws_subnet" "public_b" {
+  vpc_id                  = aws_vpc.main.id
+  cidr_block              = var.public_subnet_cidr_b
+  map_public_ip_on_launch = true
+  availability_zone       = "us-east-1b"
+  tags = { Name = "${var.project}-${var.environment}-public-subnet-b" }
 }
 
 resource "aws_subnet" "private" {
@@ -45,8 +53,13 @@ resource "aws_route_table" "public" {
   tags = { Name = "${var.project}-${var.environment}-public-rt" }
 }
 
-resource "aws_route_table_association" "public_assoc" {
-  subnet_id      = aws_subnet.public.id
+resource "aws_route_table_association" "public_assoc_a" {
+  subnet_id      = aws_subnet.public_a.id
+  route_table_id = aws_route_table.public.id
+}
+
+resource "aws_route_table_association" "public_assoc_b" {
+  subnet_id      = aws_subnet.public_b.id
   route_table_id = aws_route_table.public.id
 }
 
@@ -124,14 +137,17 @@ resource "aws_lb" "app_alb" {
   name               = "${var.project}-${var.environment}-alb"
   load_balancer_type = "application"
   security_groups    = [aws_security_group.app_sg.id]
-  subnets            = [aws_subnet.public.id]
+  subnets            = [
+    aws_subnet.public_a.id,
+    aws_subnet.public_b.id
+  ]
 }
 
 resource "aws_lb_target_group" "app_tg" {
-  name     = "${var.project}-${var.environment}-tg"
-  port     = 8080
-  protocol = "HTTP"
-  vpc_id   = aws_vpc.main.id
+  name        = "${var.project}-${var.environment}-tg"
+  port        = 8080
+  protocol    = "HTTP"
+  vpc_id      = aws_vpc.main.id
   target_type = "instance"
 }
 
@@ -158,11 +174,10 @@ data "aws_ami" "ubuntu" {
   }
 }
 
-# ---- App EC2 ----
 resource "aws_instance" "app" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.app_instance_type
-  subnet_id              = aws_subnet.public.id
+  subnet_id              = aws_subnet.private.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
 
   user_data = templatefile("${path.module}/user_data/app_user_data.tpl", {
@@ -174,11 +189,10 @@ resource "aws_instance" "app" {
   tags = { Name = "${var.project}-${var.environment}-app" }
 }
 
-# ---- Scylla EC2 ----
 resource "aws_instance" "scylla" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.scylla_instance_type
-  subnet_id              = aws_subnet.public.id
+  subnet_id              = aws_subnet.private.id
   vpc_security_group_ids = [aws_security_group.scylla_sg.id]
 
   user_data = templatefile("${path.module}/user_data/scylla_user_data.tpl", {})
@@ -186,11 +200,10 @@ resource "aws_instance" "scylla" {
   tags = { Name = "${var.project}-${var.environment}-scylla" }
 }
 
-# ---- Redis EC2 ----
 resource "aws_instance" "redis" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.redis_instance_type
-  subnet_id              = aws_subnet.public.id
+  subnet_id              = aws_subnet.private.id
   vpc_security_group_ids = [aws_security_group.redis_sg.id]
 
   user_data = templatefile("${path.module}/user_data/redis_user_data.tpl", {})
@@ -206,4 +219,3 @@ resource "aws_lb_target_group_attachment" "app_attach" {
   target_id        = aws_instance.app.id
   port             = 8080
 }
-
