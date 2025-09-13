@@ -17,4 +17,3 @@ output "redis_private_ip" {
   description = "Redis EC2 Private IP"
   value       = aws_instance.redis.private_ip
 }
-
