@@ -9,99 +9,123 @@ pipeline {
         TERRAFORM_DIR   = "terraform"
     }
 
-    stages {
-        stage('Checkout Code') {
-            steps {
-                echo "Cloning Employee API repository..."
-                checkout([$class: 'GitSCM',
-                    branches: [[name: '*/main']],
-                    userRemoteConfigs: [[url: "${GIT_REPO}", credentialsId: "${GIT_CRED}"]]
-                ])
+  stages {
+    stage('Checkout Code') {
+        steps {
+            echo "Cloning Employee API repository..."
+            checkout([$class: 'GitSCM',
+                branches: [[name: '*/main']],
+                userRemoteConfigs: [[url: "${GIT_REPO}", credentialsId: "${GIT_CRED}"]]
+            ])
+        }
+    }
+
+    stage('Build & Unit Tests') {
+        agent {
+            docker {
+                image 'golang:1.22-alpine'
+                args '-u 0:0'
             }
         }
+        steps {
+            echo "Building & testing Employee API..."
+            sh '''
+                go mod tidy
+                go test ./... -v
+                CGO_ENABLED=0 GOOS=linux go build -o employee-api .
+            '''
+        }
+    }
 
-        stage('Build & Unit Tests') {
-            agent {
-                docker {
-                    image 'golang:1.22-alpine'
-                    args '-u 0:0'
+    stage('Dockerize & Push') {
+        steps {
+            script {
+                echo "Building & pushing Docker image..."
+                withCredentials([usernamePassword(credentialsId: "${DOCKER_CRED}", usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker build -t ${DOCKER_IMAGE} .
+                        docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                        docker push ${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                    '''
                 }
             }
-            steps {
-                echo "Building & testing Employee API..."
-                sh '''
-                    go mod tidy
-                    go test ./... -v
-                    CGO_ENABLED=0 GOOS=linux go build -o employee-api .
-                '''
+        }
+    }
+
+    stage('Infra Provisioning') {
+        steps {
+            withCredentials([
+                string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+            ]) {
+                dir("${TERRAFORM_DIR}") {
+                    echo "Running Terraform..."
+                    sh """
+                        export AWS_DEFAULT_REGION=us-east-1
+                        terraform init
+                        terraform plan -out=tfplan -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
+                        terraform apply -auto-approve tfplan
+                        terraform output -raw alb_dns > ../alb_dns.txt
+                    """
+                }
             }
         }
+    }
 
-        stage('Dockerize & Push') {
-            steps {
-                script {
-                    echo "Building & pushing Docker image..."
-                    withCredentials([usernamePassword(credentialsId: "${DOCKER_CRED}", usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
-                        sh '''
-                            echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
-                            docker build -t ${DOCKER_IMAGE} .
-                            docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}:${BUILD_NUMBER}
-                            docker push ${DOCKER_REGISTRY}:${BUILD_NUMBER}
-                        '''
+    stage('Deploy') {
+        steps {
+            echo "Deploy Employee API..."
+            sh 'echo "Add deploy logic here (ssh/ansible/k8s)"'
+        }
+    }
+
+    stage('Post-Deployment Validation') {
+        steps {
+            script {
+                def albDns = readFile('alb_dns.txt').trim()
+                def healthUrl = "http://${albDns}:8080/health"
+                echo "Running smoke test on ${healthUrl} ..."
+                sh "curl -f ${healthUrl} || exit 1"
+            }
+        }
+    }
+
+    stage('Destroy Infra') {
+        when {
+            beforeInput true
+            expression { currentBuild.currentResult == "SUCCESS" }
+        }
+        steps {
+            script {
+                timeout(time: 5, unit: 'MINUTES') {
+                    input message: "Do you want to destroy the infrastructure?", ok: "Yes, destroy"
+                    withCredentials([
+                        string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                        string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+                    ]) {
+                        dir("${TERRAFORM_DIR}") {
+                            sh """
+                                export AWS_DEFAULT_REGION=us-east-1
+                                terraform destroy -auto-approve -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
+                            """
+                        }
                     }
                 }
-            }
-        }
-
-      stage('Infra Provisioning') {
-    steps {
-        withCredentials([
-            string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-            string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
-        ]) {
-            dir("${TERRAFORM_DIR}") {
-                echo "Running Terraform..."
-                sh """
-                    export AWS_DEFAULT_REGION=us-east-1
-                    terraform init
-                    terraform plan -out=tfplan -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
-                    terraform apply -auto-approve tfplan
-                    terraform output -raw alb_dns > ../alb_dns.txt
-                """
             }
         }
     }
 }
 
-        stage('Deploy') {
-            steps {
-                echo "Deploy Employee API..."
-                sh 'echo "Add deploy logic here (ssh/ansible/k8s)"'
-            }
-        }
-
-        stage('Post-Deployment Validation') {
-            steps {
-                script {
-                    def albDns = readFile('alb_dns.txt').trim()
-                    def healthUrl = "http://${albDns}:8080/health"
-                    echo "Running smoke test on ${healthUrl} ..."
-                    sh "curl -f ${healthUrl} || exit 1"
-                }
-            }
-        }
+post {
+    always {
+        echo "Cleaning workspace..."
+        cleanWs()
     }
-
-    post {
-        always {
-            echo "Cleaning workspace..."
-            cleanWs()
-        }
-        success {
-            echo "✅ Pipeline succeeded!"
-        }
-        failure {
-            echo "❌ Pipeline failed!"
-        }
+    success {
+        echo "✅ Pipeline succeeded!"
+    }
+    failure {
+        echo "❌ Pipeline failed!"
     }
 }
