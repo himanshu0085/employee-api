@@ -28,9 +28,14 @@ variable "public_subnet_cidr_b" {
   default = "10.10.3.0/24"
 }
 
-variable "private_subnet_cidr" {
+variable "private_subnet_cidr_a" {
   type    = string
   default = "10.10.2.0/24"
+}
+
+variable "private_subnet_cidr_b" {
+  type    = string
+  default = "10.10.4.0/24"
 }
 
 variable "app_instance_type" {
