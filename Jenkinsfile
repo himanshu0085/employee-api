@@ -5,6 +5,7 @@ pipeline {
         GIT_CRED        = "git-credential"
         DOCKER_IMAGE    = "employee-api:latest"
         DOCKER_REGISTRY = "himanshu085/employee-service"
+        DOCKER_CRED     = "docker-hub-credentials"   // Jenkins credential ID
         TERRAFORM_DIR   = "infra"
     }
 
@@ -38,12 +39,17 @@ pipeline {
 
         stage('Dockerize & Push') {
             steps {
-                echo "Building & pushing Docker image..."
-                sh '''
-                    docker build -t ${DOCKER_IMAGE} .
-                    docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}:${BUILD_NUMBER}
-                    docker push ${DOCKER_REGISTRY}:${BUILD_NUMBER}
-                '''
+                script {
+                    echo "Building & pushing Docker image..."
+                    withCredentials([usernamePassword(credentialsId: "${DOCKER_CRED}", usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                        sh '''
+                            echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                            docker build -t ${DOCKER_IMAGE} .
+                            docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                            docker push ${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                        '''
+                    }
+                }
             }
         }
 
