@@ -53,26 +53,25 @@ pipeline {
             }
         }
 
-        stage('Infra Provisioning') {
-            steps {
-                withCredentials([
-                    string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                    string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
-                ]) {
-                    dir("${TERRAFORM_DIR}") {
-                        echo "Running Terraform..."
-                        sh '''
-                            export AWS_DEFAULT_REGION=us-east-1
-                            terraform init
-                            terraform plan -out=tfplan
-                            terraform apply -auto-approve tfplan
-                            # Save ALB DNS output to file
-                            terraform output -raw alb_dns > ../alb_dns.txt
-                        '''
-                    }
-                }
+       stage('Infra Provisioning') {
+    steps {
+        withCredentials([
+            string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+            string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+        ]) {
+            dir("${TERRAFORM_DIR}") {
+                echo "Running Terraform..."
+                sh """
+                    export AWS_DEFAULT_REGION=us-east-1
+                    terraform init
+                    terraform plan -out=tfplan -var app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                    terraform apply -auto-approve tfplan
+                    terraform output -raw alb_dns > ../alb_dns.txt
+                """
             }
         }
+    }
+}
 
         stage('Deploy') {
             steps {
