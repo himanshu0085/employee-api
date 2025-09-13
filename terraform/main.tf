@@ -13,12 +13,15 @@ resource "aws_vpc" "main" {
 # -----------------------------
 # 2. Subnets
 # -----------------------------
+# Public Subnets
 resource "aws_subnet" "public_a" {
   vpc_id                  = aws_vpc.main.id
   cidr_block              = var.public_subnet_cidr_a
   map_public_ip_on_launch = true
   availability_zone       = "us-east-1a"
-  tags = { Name = "${var.project}-${var.environment}-public-subnet-a" }
+  tags = {
+    Name = "${var.project}-${var.environment}-public-subnet-a"
+  }
 }
 
 resource "aws_subnet" "public_b" {
@@ -26,21 +29,28 @@ resource "aws_subnet" "public_b" {
   cidr_block              = var.public_subnet_cidr_b
   map_public_ip_on_launch = true
   availability_zone       = "us-east-1b"
-  tags = { Name = "${var.project}-${var.environment}-public-subnet-b" }
+  tags = {
+    Name = "${var.project}-${var.environment}-public-subnet-b"
+  }
 }
 
+# Private Subnets
 resource "aws_subnet" "private_a" {
   vpc_id            = aws_vpc.main.id
   cidr_block        = var.private_subnet_cidr_a
   availability_zone = "us-east-1a"
-  tags = { Name = "${var.project}-${var.environment}-private-subnet-a" }
+  tags = {
+    Name = "${var.project}-${var.environment}-private-subnet-a"
+  }
 }
 
 resource "aws_subnet" "private_b" {
   vpc_id            = aws_vpc.main.id
   cidr_block        = var.private_subnet_cidr_b
   availability_zone = "us-east-1b"
-  tags = { Name = "${var.project}-${var.environment}-private-subnet-b" }
+  tags = {
+    Name = "${var.project}-${var.environment}-private-subnet-b"
+  }
 }
 
 # -----------------------------
@@ -48,16 +58,22 @@ resource "aws_subnet" "private_b" {
 # -----------------------------
 resource "aws_internet_gateway" "igw" {
   vpc_id = aws_vpc.main.id
-  tags   = { Name = "${var.project}-${var.environment}-igw" }
+  tags = {
+    Name = "${var.project}-${var.environment}-igw"
+  }
 }
 
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
+
   route {
     cidr_block = "0.0.0.0/0"
     gateway_id = aws_internet_gateway.igw.id
   }
-  tags = { Name = "${var.project}-${var.environment}-public-rt" }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-public-rt"
+  }
 }
 
 resource "aws_route_table_association" "public_assoc_a" {
@@ -92,7 +108,9 @@ resource "aws_security_group" "app_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = { Name = "${var.project}-${var.environment}-app-sg" }
+  tags = {
+    Name = "${var.project}-${var.environment}-app-sg"
+  }
 }
 
 resource "aws_security_group" "scylla_sg" {
@@ -114,7 +132,9 @@ resource "aws_security_group" "scylla_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = { Name = "${var.project}-${var.environment}-scylla-sg" }
+  tags = {
+    Name = "${var.project}-${var.environment}-scylla-sg"
+  }
 }
 
 resource "aws_security_group" "redis_sg" {
@@ -136,7 +156,9 @@ resource "aws_security_group" "redis_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = { Name = "${var.project}-${var.environment}-redis-sg" }
+  tags = {
+    Name = "${var.project}-${var.environment}-redis-sg"
+  }
 }
 
 # -----------------------------
@@ -173,7 +195,7 @@ resource "aws_lb_listener" "app_listener" {
 # -----------------------------
 data "aws_ami" "ubuntu" {
   most_recent = true
-  owners      = ["099720109477"]
+  owners      = ["099720109477"] # Canonical Ubuntu
   filter {
     name   = "name"
     values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
@@ -192,7 +214,9 @@ resource "aws_instance" "app" {
     redis_private_ip  = aws_instance.redis.private_ip
   })
 
-  tags = { Name = "${var.project}-${var.environment}-app" }
+  tags = {
+    Name = "${var.project}-${var.environment}-app"
+  }
 }
 
 resource "aws_instance" "scylla" {
@@ -203,18 +227,22 @@ resource "aws_instance" "scylla" {
 
   user_data = templatefile("${path.module}/user_data/scylla_user_data.tpl", {})
 
-  tags = { Name = "${var.project}-${var.environment}-scylla" }
+  tags = {
+    Name = "${var.project}-${var.environment}-scylla"
+  }
 }
 
 resource "aws_instance" "redis" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.redis_instance_type
-  subnet_id              = aws_subnet.private_a.id
+  subnet_id              = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.redis_sg.id]
 
   user_data = templatefile("${path.module}/user_data/redis_user_data.tpl", {})
 
-  tags = { Name = "${var.project}-${var.environment}-redis" }
+  tags = {
+    Name = "${var.project}-${var.environment}-redis"
+  }
 }
 
 # -----------------------------
