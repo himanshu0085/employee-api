@@ -7,7 +7,6 @@ pipeline {
         DOCKER_REGISTRY = "himanshu085/employee-service"
         DOCKER_CRED     = "docker-hub-credentials"
         TERRAFORM_DIR   = "terraform"
-        APP_HEALTHCHECK = "http://localhost:8080/health"   // fallback if no terraform output
     }
 
     stages {
@@ -62,14 +61,14 @@ pipeline {
                 ]) {
                     dir("${TERRAFORM_DIR}") {
                         echo "Running Terraform..."
-                        sh """
+                        sh '''
                             export AWS_DEFAULT_REGION=us-east-1
                             terraform init
-                            terraform plan -out=tfplan -var="app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
+                            terraform plan -out=tfplan
                             terraform apply -auto-approve tfplan
-                            # Try fetching app_url output, else fallback
-                            terraform output -raw app_url > ../app_url.txt || echo "${APP_HEALTHCHECK}" > ../app_url.txt
-                        """
+                            # Save ALB DNS output to file
+                            terraform output -raw alb_dns > ../alb_dns.txt
+                        '''
                     }
                 }
             }
@@ -85,7 +84,8 @@ pipeline {
         stage('Post-Deployment Validation') {
             steps {
                 script {
-                    def healthUrl = readFile('app_url.txt').trim()
+                    def albDns = readFile('alb_dns.txt').trim()
+                    def healthUrl = "http://${albDns}:8080/health"
                     echo "Running smoke test on ${healthUrl} ..."
                     sh "curl -f ${healthUrl} || exit 1"
                 }
