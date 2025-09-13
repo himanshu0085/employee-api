@@ -53,7 +53,7 @@ pipeline {
             }
         }
 
-       stage('Infra Provisioning') {
+      stage('Infra Provisioning') {
     steps {
         withCredentials([
             string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
@@ -64,7 +64,7 @@ pipeline {
                 sh """
                     export AWS_DEFAULT_REGION=us-east-1
                     terraform init
-                    terraform plan -out=tfplan -var app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                    terraform plan -out=tfplan -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
                     terraform apply -auto-approve tfplan
                     terraform output -raw alb_dns > ../alb_dns.txt
                 """
