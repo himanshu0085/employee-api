@@ -1,93 +1,90 @@
 pipeline {
     agent any
-
-    parameters {
-        string(name: 'APP_URL', defaultValue: 'http://localhost:8080', description: 'Application health check URL')
-    }
-
     environment {
-        DOCKER_IMAGE = "himanshu085/employee-api:latest"
+        GIT_REPO        = "https://github.com/himanshu085/employee-api.git"
+        GIT_CRED        = "git-credential"
+        DOCKER_IMAGE    = "employee-api:latest"
+        DOCKER_REGISTRY = "himanshu085/employee-service"
+        TERRAFORM_DIR   = "infra"
     }
 
     stages {
         stage('Checkout Code') {
             steps {
-                git branch: 'main', url: 'https://github.com/himanshu085/employee-api.git'
+                echo "Cloning Employee API repository..."
+                checkout([$class: 'GitSCM',
+                    branches: [[name: '*/main']],
+                    userRemoteConfigs: [[url: "${GIT_REPO}", credentialsId: "${GIT_CRED}"]]
+                ])
             }
         }
 
-        stage('Build & Test') {
-            steps {
-                script {
-                    echo "🛠️ Running Go build & tests..."
-                    sh """
-                        go mod tidy
-                        go build -o employee-api main.go
-                        go test ./... -v
-                    """
+        stage('Build & Unit Tests') {
+            agent {
+                docker {
+                    image 'golang:1.22-alpine'
+                    args '-u 0:0'
                 }
+            }
+            steps {
+                echo "Building & testing Employee API..."
+                sh '''
+                    go mod tidy
+                    go test ./... -v
+                    CGO_ENABLED=0 GOOS=linux go build -o employee-api .
+                '''
             }
         }
 
         stage('Dockerize & Push') {
             steps {
-                script {
-                    echo "🐳 Building & pushing Docker image..."
-                    sh """
-                        docker build -t ${DOCKER_IMAGE} .
-                        docker login -u himanshu085 -p ${DOCKER_HUB_PASS}
-                        docker push ${DOCKER_IMAGE}
-                    """
-                }
+                echo "Building & pushing Docker image..."
+                sh '''
+                    docker build -t ${DOCKER_IMAGE} .
+                    docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                    docker push ${DOCKER_REGISTRY}:${BUILD_NUMBER}
+                '''
             }
         }
 
         stage('Infra Provisioning') {
             steps {
-                script {
-                    echo "⚙️ Provisioning Infra with Terraform..."
-                    sh """
-                        cd infra
+                dir("${TERRAFORM_DIR}") {
+                    echo "Running Terraform..."
+                    sh '''
                         terraform init
-                        terraform apply -auto-approve
-                    """
+                        terraform plan -out=tfplan
+                        terraform apply -auto-approve tfplan
+                    '''
                 }
             }
         }
 
         stage('Deploy') {
             steps {
-                script {
-                    echo "🚀 Deploying Employee API..."
-                    sh """
-                        docker run -d -p 8080:8080 ${DOCKER_IMAGE}
-                    """
-                }
+                echo "Deploy Employee API..."
+                sh 'echo "Add deploy logic here (ssh/ansible/k8s)"'
             }
         }
 
         stage('Post-Deployment Validation') {
             steps {
-                script {
-                    try {
-                        echo "🔍 Running Smoke Test on ${params.APP_URL}/health ..."
-                        sh "curl -f ${params.APP_URL}/health"
-                        echo "✅ Deployment succeeded!"
-                    } catch (err) {
-                        echo "❌ Deployment failed!"
-                        error("Smoke test failed, stopping pipeline.")
-                    }
-                }
+                echo "Smoke test..."
+                sh 'curl -f http://your-app-url/health || exit 1'
             }
         }
     }
 
     post {
+        always {
+            echo "Cleaning workspace..."
+            cleanWs()
+        }
         success {
-            echo "🎉 Pipeline completed successfully!"
+            echo "✅ Pipeline succeeded!"
         }
         failure {
-            echo "🚨 Pipeline failed!"
+            echo "❌ Pipeline failed!"
         }
     }
 }
