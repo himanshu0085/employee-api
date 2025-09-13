@@ -5,42 +5,41 @@ resource "aws_vpc" "main" {
   cidr_block           = var.vpc_cidr
   enable_dns_hostnames = true
   enable_dns_support   = true
-  tags = { Name = "${var.project}-${var.environment}-vpc" }
+  tags = {
+    Name = "${var.project}-${var.environment}-vpc"
+  }
 }
 
 # -----------------------------
 # 2. Subnets
 # -----------------------------
-# Public Subnets
 resource "aws_subnet" "public_a" {
   vpc_id                  = aws_vpc.main.id
   cidr_block              = var.public_subnet_cidr_a
   map_public_ip_on_launch = true
-  availability_zone       = var.public_az_a
-  tags = { Name = "${var.project}-${var.environment}-public-subnet-a" }
+  availability_zone       = "us-east-1a"
+  tags = {
+    Name = "${var.project}-${var.environment}-public-subnet-a"
+  }
 }
 
 resource "aws_subnet" "public_b" {
   vpc_id                  = aws_vpc.main.id
   cidr_block              = var.public_subnet_cidr_b
   map_public_ip_on_launch = true
-  availability_zone       = var.public_az_b
-  tags = { Name = "${var.project}-${var.environment}-public-subnet-b" }
+  availability_zone       = "us-east-1b"
+  tags = {
+    Name = "${var.project}-${var.environment}-public-subnet-b"
+  }
 }
 
-# Private Subnets
-resource "aws_subnet" "private_a" {
+resource "aws_subnet" "private" {
   vpc_id            = aws_vpc.main.id
-  cidr_block        = var.private_subnet_cidr_a
-  availability_zone = var.private_az_a
-  tags = { Name = "${var.project}-${var.environment}-private-subnet-a" }
-}
-
-resource "aws_subnet" "private_b" {
-  vpc_id            = aws_vpc.main.id
-  cidr_block        = var.private_subnet_cidr_b
-  availability_zone = var.private_az_b
-  tags = { Name = "${var.project}-${var.environment}-private-subnet-b" }
+  cidr_block        = var.private_subnet_cidr
+  availability_zone = "us-east-1a"
+  tags = {
+    Name = "${var.project}-${var.environment}-private-subnet"
+  }
 }
 
 # -----------------------------
@@ -48,7 +47,9 @@ resource "aws_subnet" "private_b" {
 # -----------------------------
 resource "aws_internet_gateway" "igw" {
   vpc_id = aws_vpc.main.id
-  tags   = { Name = "${var.project}-${var.environment}-igw" }
+  tags = {
+    Name = "${var.project}-${var.environment}-igw"
+  }
 }
 
 resource "aws_route_table" "public" {
@@ -57,7 +58,9 @@ resource "aws_route_table" "public" {
     cidr_block = "0.0.0.0/0"
     gateway_id = aws_internet_gateway.igw.id
   }
-  tags = { Name = "${var.project}-${var.environment}-public-rt" }
+  tags = {
+    Name = "${var.project}-${var.environment}-public-rt"
+  }
 }
 
 resource "aws_route_table_association" "public_assoc_a" {
@@ -78,10 +81,23 @@ resource "aws_security_group" "app_sg" {
   description = "App SG"
   vpc_id      = aws_vpc.main.id
 
-  ingress { from_port = 8080; to_port = 8080; protocol = "tcp"; cidr_blocks = ["0.0.0.0/0"] }
-  egress  { from_port = 0; to_port = 0; protocol = "-1"; cidr_blocks = ["0.0.0.0/0"] }
+  ingress {
+    from_port   = 8080
+    to_port     = 8080
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
 
-  tags = { Name = "${var.project}-${var.environment}-app-sg" }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-app-sg"
+  }
 }
 
 resource "aws_security_group" "scylla_sg" {
@@ -89,10 +105,23 @@ resource "aws_security_group" "scylla_sg" {
   description = "Scylla SG"
   vpc_id      = aws_vpc.main.id
 
-  ingress { from_port = 9042; to_port = 9042; protocol = "tcp"; cidr_blocks = ["0.0.0.0/0"] }
-  egress  { from_port = 0; to_port = 0; protocol = "-1"; cidr_blocks = ["0.0.0.0/0"] }
+  ingress {
+    from_port   = 9042
+    to_port     = 9042
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
 
-  tags = { Name = "${var.project}-${var.environment}-scylla-sg" }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-scylla-sg"
+  }
 }
 
 resource "aws_security_group" "redis_sg" {
@@ -100,10 +129,23 @@ resource "aws_security_group" "redis_sg" {
   description = "Redis SG"
   vpc_id      = aws_vpc.main.id
 
-  ingress { from_port = 6379; to_port = 6379; protocol = "tcp"; cidr_blocks = ["0.0.0.0/0"] }
-  egress  { from_port = 0; to_port = 0; protocol = "-1"; cidr_blocks = ["0.0.0.0/0"] }
+  ingress {
+    from_port   = 6379
+    to_port     = 6379
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
 
-  tags = { Name = "${var.project}-${var.environment}-redis-sg" }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-redis-sg"
+  }
 }
 
 # -----------------------------
@@ -140,45 +182,54 @@ resource "aws_lb_listener" "app_listener" {
 # -----------------------------
 data "aws_ami" "ubuntu" {
   most_recent = true
-  owners      = ["099720109477"]
-  filter { name = "name"; values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"] }
+  owners      = ["099720109477"] # Canonical Ubuntu
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
+  }
 }
 
 resource "aws_instance" "app" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.app_instance_type
-  subnet_id              = aws_subnet.private_a.id
+  subnet_id              = aws_subnet.private.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
 
   user_data = templatefile("${path.module}/user_data/app_user_data.tpl", {
     app_image         = var.app_image
-    scylla_private_ip = aws_instance.scylla.private_a.private_ip
-    redis_private_ip  = aws_instance.redis.private_a.private_ip
+    scylla_private_ip = aws_instance.scylla.private_ip
+    redis_private_ip  = aws_instance.redis.private_ip
   })
 
-  tags = { Name = "${var.project}-${var.environment}-app" }
+  tags = {
+    Name = "${var.project}-${var.environment}-app"
+  }
 }
 
 resource "aws_instance" "scylla" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.scylla_instance_type
-  subnet_id              = aws_subnet.private_a.id
+  subnet_id              = aws_subnet.private.id
   vpc_security_group_ids = [aws_security_group.scylla_sg.id]
 
   user_data = templatefile("${path.module}/user_data/scylla_user_data.tpl", {})
 
-  tags = { Name = "${var.project}-${var.environment}-scylla" }
+  tags = {
+    Name = "${var.project}-${var.environment}-scylla"
+  }
 }
 
 resource "aws_instance" "redis" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.redis_instance_type
-  subnet_id              = aws_subnet.private_a.id
+  subnet_id              = aws_subnet.private.id
   vpc_security_group_ids = [aws_security_group.redis_sg.id]
 
   user_data = templatefile("${path.module}/user_data/redis_user_data.tpl", {})
 
-  tags = { Name = "${var.project}-${var.environment}-redis" }
+  tags = {
+    Name = "${var.project}-${var.environment}-redis"
+  }
 }
 
 # -----------------------------
@@ -188,4 +239,27 @@ resource "aws_lb_target_group_attachment" "app_attach" {
   target_group_arn = aws_lb_target_group.app_tg.arn
   target_id        = aws_instance.app.id
   port             = 8080
+}
+
+# -----------------------------
+# 8. Outputs
+# -----------------------------
+output "alb_dns" {
+  description = "DNS of the ALB"
+  value       = aws_lb.app_alb.dns_name
+}
+
+output "app_private_ip" {
+  description = "App EC2 Private IP"
+  value       = aws_instance.app.private_ip
+}
+
+output "scylla_private_ip" {
+  description = "Scylla EC2 Private IP"
+  value       = aws_instance.scylla.private_ip
+}
+
+output "redis_private_ip" {
+  description = "Redis EC2 Private IP"
+  value       = aws_instance.redis.private_ip
 }
