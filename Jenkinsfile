@@ -6,7 +6,7 @@ pipeline {
         DOCKER_IMAGE    = "employee-api:latest"
         DOCKER_REGISTRY = "himanshu085/employee-service"
         DOCKER_CRED     = "docker-hub-credentials"   // Jenkins credential ID
-        TERRAFORM_DIR   = "infra"
+        TERRAFORM_DIR   = "terraform"
     }
 
     stages {
