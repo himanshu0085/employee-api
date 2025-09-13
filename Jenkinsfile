@@ -1,12 +1,14 @@
 pipeline {
     agent none
+
     environment {
-        GIT_REPO = "https://github.com/OT-MICROSERVICES/employee-api.git"
-        GIT_CRED = "git-credential"
-        DOCKER_IMAGE = "employee-api:latest"
-        DOCKER_REGISTRY = "himanshu085/employee-service" // Replace with your registry
-        TERRAFORM_DIR = "infra"
+        GIT_REPO       = "https://github.com/OT-MICROSERVICES/employee-api.git"
+        GIT_CRED       = "git-credential"
+        DOCKER_IMAGE   = "employee-api:latest"
+        DOCKER_REGISTRY = "himanshu085"   // Your DockerHub username
+        TERRAFORM_DIR  = "infra"
     }
+
     stages {
 
         stage('Checkout Code') {
@@ -24,7 +26,7 @@ pipeline {
             agent {
                 docker {
                     image 'golang:1.22-alpine'
-                    args '-u 0:0' // run as root to avoid permission issues
+                    args '-u 0:0'
                 }
             }
             steps {
@@ -50,17 +52,13 @@ pipeline {
         }
 
         stage('Dockerize & Push') {
-            agent {
-                docker {
-                    image 'docker:24.0.5' // docker CLI inside container
-                    args '--privileged -v /var/run/docker.sock:/var/run/docker.sock'
-                }
-            }
+            agent any
             steps {
-                echo "Building Docker image..."
+                echo "Building & pushing Docker image..."
                 sh '''
                     docker build -t ${DOCKER_IMAGE} .
                     docker tag ${DOCKER_IMAGE} ${DOCKER_REGISTRY}/${DOCKER_IMAGE}
+                    docker login -u ${DOCKER_REGISTRY} -p $DOCKER_HUB_PASSWORD
                     docker push ${DOCKER_REGISTRY}/${DOCKER_IMAGE}
                 '''
             }
@@ -75,12 +73,12 @@ pipeline {
             }
             steps {
                 dir("${TERRAFORM_DIR}") {
-                    echo "Initializing Terraform..."
-                    sh 'terraform init'
-                    echo "Planning Terraform changes..."
-                    sh 'terraform plan -out=tfplan'
-                    echo "Applying Terraform..."
-                    sh 'terraform apply -auto-approve tfplan'
+                    echo "Running Terraform..."
+                    sh '''
+                        terraform init
+                        terraform plan -out=tfplan
+                        terraform apply -auto-approve tfplan
+                    '''
                 }
             }
         }
@@ -89,8 +87,8 @@ pipeline {
             agent any
             steps {
                 echo "Deploying Employee API to App Layer..."
-                // Replace with actual deploy logic, e.g., ssh, ansible, or k8s
                 sh 'echo "Deploying employee-api..."'
+                // Replace with ansible/kubectl/ssh deploy logic
             }
         }
 
@@ -99,8 +97,7 @@ pipeline {
             steps {
                 echo "Running Smoke Tests..."
                 sh '''
-                    # Example health check
-                    curl -f http://your-app-url/health || exit 1
+                    curl -f http://your-app-url/api/employee/health || exit 1
                 '''
             }
         }
