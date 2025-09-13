@@ -62,14 +62,14 @@ pipeline {
                 ]) {
                     dir("${TERRAFORM_DIR}") {
                         echo "Running Terraform..."
-                        sh '''
+                        sh """
                             export AWS_DEFAULT_REGION=us-east-1
                             terraform init
-                            terraform plan -out=tfplan
+                            terraform plan -out=tfplan -var="app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
                             terraform apply -auto-approve tfplan
-                            # Save output (like LB DNS or EC2 public IP) to file
+                            # Try fetching app_url output, else fallback
                             terraform output -raw app_url > ../app_url.txt || echo "${APP_HEALTHCHECK}" > ../app_url.txt
-                        '''
+                        """
                     }
                 }
             }
