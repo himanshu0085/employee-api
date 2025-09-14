@@ -78,7 +78,7 @@ pipeline {
             steps {
                 script {
                     def albDns = readFile('alb_dns.txt').trim()
-                    def healthUrl = "http://${albDns}:8080/health"
+                    def healthUrl = "http://${albDns}:8080/api/v1/employee/health"
                     echo "Running smoke test on ${healthUrl} ..."
                     sh "curl -f ${healthUrl} || exit 1"
                 }
