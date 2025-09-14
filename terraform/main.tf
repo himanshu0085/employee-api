@@ -201,7 +201,7 @@ resource "aws_lb_listener" "app_listener" {
 }
 
 # ------------------------
-# EC2 Instances (Ubuntu AMI)
+# EC2 Instances (Ubuntu AMI) with user_data pulling Docker images
 # ------------------------
 resource "aws_instance" "app" {
   ami                    = "ami-0bbdd8c17ed981ef9" # Ubuntu AMI
@@ -214,6 +214,23 @@ resource "aws_instance" "app" {
   }
 
   depends_on = [aws_route_table_association.private_assoc_a]
+
+  user_data = <<-EOF
+              #!/bin/bash
+              apt-get update -y
+              apt-get install -y docker.io
+              systemctl enable docker
+              systemctl start docker
+
+              # Add ubuntu user to docker group
+              usermod -aG docker ubuntu
+
+              # Pull Docker image pushed by Jenkins & run
+              docker pull himanshu085/employee-service:${BUILD_NUMBER:-latest}
+              docker stop employee-api || true
+              docker rm employee-api || true
+              docker run -d --name employee-api -p 8080:8080 himanshu085/employee-service:${BUILD_NUMBER:-latest}
+              EOF
 }
 
 resource "aws_instance" "scylla" {
@@ -227,6 +244,20 @@ resource "aws_instance" "scylla" {
   }
 
   depends_on = [aws_route_table_association.private_assoc_b]
+
+  user_data = <<-EOF
+              #!/bin/bash
+              apt-get update -y
+              apt-get install -y docker.io
+              systemctl enable docker
+              systemctl start docker
+              usermod -aG docker ubuntu
+              
+              # Pull & run scylla container
+              docker stop scylla || true
+              docker rm scylla || true
+              docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest
+              EOF
 }
 
 resource "aws_instance" "redis" {
@@ -240,6 +271,20 @@ resource "aws_instance" "redis" {
   }
 
   depends_on = [aws_route_table_association.private_assoc_b]
+
+  user_data = <<-EOF
+              #!/bin/bash
+              apt-get update -y
+              apt-get install -y docker.io
+              systemctl enable docker
+              systemctl start docker
+              usermod -aG docker ubuntu
+
+              # Pull & run Redis container
+              docker stop redis || true
+              docker rm redis || true
+              docker run -d --name redis -p 6379:6379 redis:latest
+              EOF
 }
 
 # ------------------------
