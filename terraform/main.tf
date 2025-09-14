@@ -147,17 +147,49 @@ resource "aws_route_table_association" "private_assoc_b" {
 }
 
 # ------------------------
-# Security Group
+# Security Groups
 # ------------------------
+# ALB SG
+resource "aws_security_group" "alb_sg" {
+  vpc_id = aws_vpc.main.id
+  name   = "${var.project}-${var.environment}-alb-sg"
+
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-alb-sg"
+  }
+}
+
+# App EC2 SG
 resource "aws_security_group" "app_sg" {
   vpc_id = aws_vpc.main.id
   name   = "${var.project}-${var.environment}-sg"
 
   ingress {
-    from_port   = 8080
-    to_port     = 8080
+    from_port       = 8080
+    to_port         = 8080
+    protocol        = "tcp"
+    security_groups = [aws_security_group.alb_sg.id]  # Allow ALB traffic
+  }
+
+  ingress {
+    from_port   = 22
+    to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = ["0.0.0.0/0"] # SSH access
   }
 
   egress {
@@ -179,7 +211,7 @@ resource "aws_lb" "app_alb" {
   name               = "${var.project}-${var.environment}-alb"
   internal           = false
   load_balancer_type = "application"
-  security_groups    = [aws_security_group.app_sg.id]
+  security_groups    = [aws_security_group.alb_sg.id]
   subnets            = [aws_subnet.public_a.id, aws_subnet.public_b.id]
 
   tags = {
@@ -189,24 +221,42 @@ resource "aws_lb" "app_alb" {
   depends_on = [aws_subnet.public_a, aws_subnet.public_b]
 }
 
+# Target Group
+resource "aws_lb_target_group" "app_tg" {
+  name        = "${var.project}-${var.environment}-tg"
+  port        = 8080
+  protocol    = "HTTP"
+  target_type = "instance"
+  vpc_id      = aws_vpc.main.id
+
+  health_check {
+    path                = "/api/v1/employee/health"
+    interval            = 30
+    timeout             = 5
+    healthy_threshold   = 2
+    unhealthy_threshold = 2
+    matcher             = "200-299"
+  }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-tg"
+  }
+}
+
+# Listener
 resource "aws_lb_listener" "app_listener" {
   load_balancer_arn = aws_lb.app_alb.arn
   port              = 80
   protocol          = "HTTP"
 
   default_action {
-    type = "fixed-response"
-
-    fixed_response {
-      content_type = "text/plain"
-      message_body = "Service is up"
-      status_code  = "200"
-    }
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.app_tg.arn
   }
 }
 
 # ------------------------
-# EC2 Instances (Ubuntu AMI) with user_data
+# EC2 Instances
 # ------------------------
 resource "aws_instance" "scylla" {
   ami                    = "ami-0bbdd8c17ed981ef9"
@@ -278,6 +328,10 @@ systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
 
+# Set environment variables
+export SCYLLA_HOST=${aws_instance.scylla.private_ip}
+export REDIS_HOST=${aws_instance.redis.private_ip}
+
 # Clone repo
 cd /home/ubuntu
 git clone https://github.com/himanshu085/employee-api.git
@@ -286,10 +340,10 @@ cd employee-api
 # Build Docker image
 docker build -t employee-api:latest .
 
-# Run container with DB env variables
+# Run container with environment variables
 docker run -d -p 8080:8080 \
-  -e SCYLLA_HOST=${aws_instance.scylla.private_ip} \
-  -e REDIS_HOST=${aws_instance.redis.private_ip} \
+  -e SCYLLA_HOST=$SCYLLA_HOST \
+  -e REDIS_HOST=$REDIS_HOST \
   employee-api:latest
 EOF
 }
