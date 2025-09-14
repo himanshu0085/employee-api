@@ -112,7 +112,7 @@ pipeline {
                         dir("${TERRAFORM_DIR}") {
                             sh """
                                 export AWS_DEFAULT_REGION=us-east-1
-                                terraform destroy -auto-approve
+                                terraform destroy -auto-approve -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
                             """
                         }
                     }
