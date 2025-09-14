@@ -9,7 +9,7 @@ pipeline {
         TERRAFORM_DIR   = "terraform"
     }
 
-  stages {
+ stages {
     stage('Checkout Code') {
         steps {
             echo "Cloning Employee API repository..."
@@ -90,37 +90,31 @@ pipeline {
             }
         }
     }
-
-    stage('Destroy Infra') {
-        when {
-            beforeInput true
-            expression { currentBuild.currentResult == "SUCCESS" }
-        }
-        steps {
-            script {
-                timeout(time: 5, unit: 'MINUTES') {
-                    input message: "Do you want to destroy the infrastructure?", ok: "Yes, destroy"
-                    withCredentials([
-                        string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                        string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
-                    ]) {
-                        dir("${TERRAFORM_DIR}") {
-                            sh """
-                                export AWS_DEFAULT_REGION=us-east-1
-                                terraform destroy -auto-approve -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
-                            """
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 post {
     always {
-        echo "Cleaning workspace..."
-        cleanWs()
+        script {
+            echo "🧹 Cleaning workspace..."
+            cleanWs()
+
+            timeout(time: 5, unit: 'MINUTES') {
+                input message: "Do you want to destroy the infrastructure?", ok: "Yes, destroy"
+            }
+
+            echo "⚡ Destroying Terraform-managed infrastructure..."
+            withCredentials([
+                string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+            ]) {
+                dir("${TERRAFORM_DIR}") {
+                    sh """
+                        export AWS_DEFAULT_REGION=us-east-1
+                        terraform destroy -auto-approve -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
+                    """
+                }
+            }
+        }
     }
     success {
         echo "✅ Pipeline succeeded!"
