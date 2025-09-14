@@ -90,33 +90,37 @@ pipeline {
                 }
             }
         }
-
-        stage('Destroy Infra') {
-            steps {
-                timeout(time: 5, unit: 'MINUTES') {
-                    input message: "Do you want to destroy the infrastructure?", ok: "Yes, destroy"
-                }
-
-                echo "⚡ Destroying Terraform-managed infrastructure..."
-                withCredentials([
-                    string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                    string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
-                ]) {
-                    dir("${TERRAFORM_DIR}") {
-                        sh """
-                            export AWS_DEFAULT_REGION=us-east-1
-                            terraform destroy -auto-approve
-                        """
-                    }
-                }
-            }
-        }
     }
 
     post {
         always {
             echo "🧹 Cleaning workspace..."
             cleanWs()
+
+            script {
+                def userChoice = input(
+                    id: 'DestroyApproval',
+                    message: 'Do you want to destroy the infrastructure?',
+                    parameters: [choice(name: 'ACTION', choices: ['Destroy', 'Keep Infra'], description: 'Select action')]
+                )
+
+                if (userChoice == 'Destroy') {
+                    echo "⚡ Destroying Terraform-managed infrastructure..."
+                    withCredentials([
+                        string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                        string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+                    ]) {
+                        dir("${TERRAFORM_DIR}") {
+                            sh """
+                                export AWS_DEFAULT_REGION=us-east-1
+                                terraform destroy -auto-approve
+                            """
+                        }
+                    }
+                } else {
+                    echo "✅ Skipping destroy, infrastructure is preserved."
+                }
+            }
         }
         success {
             echo "✅ Pipeline succeeded!"
