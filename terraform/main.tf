@@ -1,4 +1,9 @@
 # ------------------------
+# Data Sources
+# ------------------------
+data "aws_availability_zones" "available" {}
+
+# ------------------------
 # VPC
 # ------------------------
 resource "aws_vpc" "main" {
@@ -203,39 +208,6 @@ resource "aws_lb_listener" "app_listener" {
 # ------------------------
 # EC2 Instances (Ubuntu AMI) with user_data
 # ------------------------
-resource "aws_instance" "app" {
-  ami                    = "ami-0bbdd8c17ed981ef9"
-  instance_type          = var.app_instance_type
-  subnet_id              = aws_subnet.private_a.id
-  vpc_security_group_ids = [aws_security_group.app_sg.id]
-
-  tags = {
-    Name = "${var.project}-${var.environment}-app"
-  }
-
-  depends_on = [aws_route_table_association.private_assoc_a]
-
-  user_data = <<-EOF
-              #!/bin/bash
-              apt-get update -y
-              apt-get install -y docker.io git
-              systemctl enable docker
-              systemctl start docker
-
-              # Add ubuntu user to docker group
-              usermod -aG docker ubuntu
-
-              # Clone the repo
-              cd /home/ubuntu
-              git clone https://github.com/himanshu085/employee-api.git
-              cd employee-api
-
-              # Build & run Docker image
-              docker build -t employee-api:latest .
-              docker run -d -p 8080:8080 employee-api:latest
-              EOF
-}
-
 resource "aws_instance" "scylla" {
   ami                    = "ami-0bbdd8c17ed981ef9"
   instance_type          = var.scylla_instance_type
@@ -249,16 +221,16 @@ resource "aws_instance" "scylla" {
   depends_on = [aws_route_table_association.private_assoc_b]
 
   user_data = <<-EOF
-              #!/bin/bash
-              apt-get update -y
-              apt-get install -y docker.io
-              systemctl enable docker
-              systemctl start docker
-              usermod -aG docker ubuntu
-              
-              # Pull & run scylla container
-              docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest
-              EOF
+#!/bin/bash
+apt-get update -y
+apt-get install -y docker.io
+systemctl enable docker
+systemctl start docker
+usermod -aG docker ubuntu
+
+# Run Scylla container
+docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest
+EOF
 }
 
 resource "aws_instance" "redis" {
@@ -274,19 +246,50 @@ resource "aws_instance" "redis" {
   depends_on = [aws_route_table_association.private_assoc_b]
 
   user_data = <<-EOF
-              #!/bin/bash
-              apt-get update -y
-              apt-get install -y docker.io
-              systemctl enable docker
-              systemctl start docker
-              usermod -aG docker ubuntu
+#!/bin/bash
+apt-get update -y
+apt-get install -y docker.io
+systemctl enable docker
+systemctl start docker
+usermod -aG docker ubuntu
 
-              # Pull & run Redis container
-              docker run -d --name redis -p 6379:6379 redis:latest
-              EOF
+# Run Redis container
+docker run -d --name redis -p 6379:6379 redis:latest
+EOF
 }
 
-# ------------------------
-# Data Sources
-# ------------------------
-data "aws_availability_zones" "available" {}
+resource "aws_instance" "app" {
+  ami                    = "ami-0bbdd8c17ed981ef9"
+  instance_type          = var.app_instance_type
+  subnet_id              = aws_subnet.private_a.id
+  vpc_security_group_ids = [aws_security_group.app_sg.id]
+
+  tags = {
+    Name = "${var.project}-${var.environment}-app"
+  }
+
+  depends_on = [aws_route_table_association.private_assoc_a, aws_instance.scylla, aws_instance.redis]
+
+  user_data = <<-EOF
+#!/bin/bash
+apt-get update -y
+apt-get install -y docker.io git
+systemctl enable docker
+systemctl start docker
+usermod -aG docker ubuntu
+
+# Clone repo
+cd /home/ubuntu
+git clone https://github.com/himanshu085/employee-api.git
+cd employee-api
+
+# Build Docker image
+docker build -t employee-api:latest .
+
+# Run container with DB env variables
+docker run -d -p 8080:8080 \
+  -e SCYLLA_HOST=${aws_instance.scylla.private_ip} \
+  -e REDIS_HOST=${aws_instance.redis.private_ip} \
+  employee-api:latest
+EOF
+}
