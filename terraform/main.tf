@@ -230,7 +230,7 @@ resource "aws_lb_listener" "app_listener" {
 # EC2 Instances - Ubuntu with Docker
 # ------------------------
 resource "aws_instance" "app" {
-  ami           = "ami-015fb4d21c8a6fd9c" # Ubuntu AMI
+  ami           = "ami-0bbdd8c17ed981ef9" # Ubuntu AMI
   instance_type = var.app_instance_type
   subnet_id     = aws_subnet.private_a.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
@@ -252,7 +252,7 @@ resource "aws_instance" "app" {
 }
 
 resource "aws_instance" "scylla" {
-  ami           = "ami-015fb4d21c8a6fd9c" # Ubuntu AMI
+  ami           = "ami-0bbdd8c17ed981ef9" # Ubuntu AMI
   instance_type = var.scylla_instance_type
   subnet_id     = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
@@ -274,7 +274,7 @@ resource "aws_instance" "scylla" {
 }
 
 resource "aws_instance" "redis" {
-  ami           = "ami-015fb4d21c8a6fd9c" # Ubuntu AMI
+  ami           = "ami-0bbdd8c17ed981ef9" # Ubuntu AMI
   instance_type = var.redis_instance_type
   subnet_id     = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
