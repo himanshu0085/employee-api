@@ -95,7 +95,6 @@ pipeline {
     post {
         always {
             echo "🧹 Cleaning workspace..."
-            cleanWs()
 
             script {
                 def userChoice = input(
@@ -121,6 +120,8 @@ pipeline {
                     echo "✅ Skipping destroy, infrastructure is preserved."
                 }
             }
+
+            cleanWs()
         }
         success {
             echo "✅ Pipeline succeeded!"
