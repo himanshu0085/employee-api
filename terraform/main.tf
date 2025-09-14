@@ -201,10 +201,10 @@ resource "aws_lb_listener" "app_listener" {
 }
 
 # ------------------------
-# EC2 Instances (Ubuntu AMI) with user_data pulling Docker images
+# EC2 Instances (Ubuntu AMI) with user_data
 # ------------------------
 resource "aws_instance" "app" {
-  ami                    = "ami-0bbdd8c17ed981ef9" # Ubuntu AMI
+  ami                    = "ami-0bbdd8c17ed981ef9"
   instance_type          = var.app_instance_type
   subnet_id              = aws_subnet.private_a.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
@@ -218,18 +218,21 @@ resource "aws_instance" "app" {
   user_data = <<-EOF
               #!/bin/bash
               apt-get update -y
-              apt-get install -y docker.io
+              apt-get install -y docker.io git
               systemctl enable docker
               systemctl start docker
 
               # Add ubuntu user to docker group
               usermod -aG docker ubuntu
 
-              # Pull Docker image pushed by Jenkins & run
-              docker pull himanshu085/employee-service:${BUILD_NUMBER:-latest}
-              docker stop employee-api || true
-              docker rm employee-api || true
-              docker run -d --name employee-api -p 8080:8080 himanshu085/employee-service:${BUILD_NUMBER:-latest}
+              # Clone the repo
+              cd /home/ubuntu
+              git clone https://github.com/himanshu085/employee-api.git
+              cd employee-api
+
+              # Build & run Docker image
+              docker build -t employee-api:latest .
+              docker run -d -p 8080:8080 employee-api:latest
               EOF
 }
 
@@ -254,8 +257,6 @@ resource "aws_instance" "scylla" {
               usermod -aG docker ubuntu
               
               # Pull & run scylla container
-              docker stop scylla || true
-              docker rm scylla || true
               docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest
               EOF
 }
@@ -281,8 +282,6 @@ resource "aws_instance" "redis" {
               usermod -aG docker ubuntu
 
               # Pull & run Redis container
-              docker stop redis || true
-              docker rm redis || true
               docker run -d --name redis -p 6379:6379 redis:latest
               EOF
 }
