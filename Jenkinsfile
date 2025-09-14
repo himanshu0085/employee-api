@@ -53,7 +53,7 @@ pipeline {
             }
         }
 
-        stage('Infra Provisioning') {
+        stage('Infra Provisioning with deployment via user_data') {
             steps {
                 withCredentials([
                     string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
@@ -73,13 +73,7 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
-            steps {
-                echo "Deploy Employee API..."
-                sh 'echo "Add deploy logic here (ssh/ansible/k8s)"'
-            }
-        }
-
+        
         stage('Post-Deployment Validation') {
             steps {
                 script {
