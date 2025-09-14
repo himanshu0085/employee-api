@@ -148,7 +148,6 @@ resource "aws_security_group" "app_sg" {
   vpc_id = aws_vpc.main.id
   name   = "${var.project}-${var.environment}-sg"
 
-  # Allow ALB to reach app on 8080
   ingress {
     from_port   = 8080
     to_port     = 8080
@@ -156,10 +155,16 @@ resource "aws_security_group" "app_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  # Allow HTTP (port 80) for ALB itself
   ingress {
-    from_port   = 80
-    to_port     = 80
+    from_port   = 6379
+    to_port     = 6379
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    from_port   = 9042
+    to_port     = 9042
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
@@ -189,27 +194,27 @@ resource "aws_lb" "app_alb" {
   tags = {
     Name = "${var.project}-${var.environment}-alb"
   }
+
+  depends_on = [aws_subnet.public_a, aws_subnet.public_b]
 }
 
-# Target Group for app (port 8080 on instance)
 resource "aws_lb_target_group" "app_tg" {
   name     = "${var.project}-${var.environment}-tg"
   port     = 8080
   protocol = "HTTP"
   vpc_id   = aws_vpc.main.id
+  target_type = "instance"
 
   health_check {
     path                = "/health"
-    port                = "8080"
+    protocol            = "HTTP"
+    interval            = 10
+    timeout             = 5
     healthy_threshold   = 2
     unhealthy_threshold = 2
-    timeout             = 5
-    interval            = 30
-    matcher             = "200"
   }
 }
 
-# ALB Listener forwards 80 -> target group
 resource "aws_lb_listener" "app_listener" {
   load_balancer_arn = aws_lb.app_alb.arn
   port              = 80
@@ -221,21 +226,23 @@ resource "aws_lb_listener" "app_listener" {
   }
 }
 
-# Attach App instance to Target Group
-resource "aws_lb_target_group_attachment" "app_attach" {
-  target_group_arn = aws_lb_target_group.app_tg.arn
-  target_id        = aws_instance.app.id
-  port             = 8080
-}
-
 # ------------------------
-# EC2 Instances
+# EC2 Instances - Ubuntu with Docker
 # ------------------------
 resource "aws_instance" "app" {
-  ami           = "ami-0c7217cdde317cfec" # Amazon Linux 2 (replace as needed)
+  ami           = "ami-015fb4d21c8a6fd9c" # Ubuntu AMI
   instance_type = var.app_instance_type
   subnet_id     = aws_subnet.private_a.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
+
+  user_data = <<-EOF
+              #!/bin/bash
+              apt-get update -y
+              apt-get install -y docker.io
+              systemctl enable docker
+              systemctl start docker
+              docker run -d -p 8080:8080 --restart unless-stopped ${var.app_image}
+              EOF
 
   tags = {
     Name = "${var.project}-${var.environment}-app"
@@ -245,10 +252,19 @@ resource "aws_instance" "app" {
 }
 
 resource "aws_instance" "scylla" {
-  ami           = "ami-0c7217cdde317cfec"
+  ami           = "ami-015fb4d21c8a6fd9c" # Ubuntu AMI
   instance_type = var.scylla_instance_type
   subnet_id     = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
+
+  user_data = <<-EOF
+              #!/bin/bash
+              apt-get update -y
+              apt-get install -y docker.io
+              systemctl enable docker
+              systemctl start docker
+              docker run -d --name scylla --restart unless-stopped scylladb/scylla:5.1.11
+              EOF
 
   tags = {
     Name = "${var.project}-${var.environment}-scylla"
@@ -258,16 +274,34 @@ resource "aws_instance" "scylla" {
 }
 
 resource "aws_instance" "redis" {
-  ami           = "ami-0c7217cdde317cfec"
+  ami           = "ami-015fb4d21c8a6fd9c" # Ubuntu AMI
   instance_type = var.redis_instance_type
   subnet_id     = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
+
+  user_data = <<-EOF
+              #!/bin/bash
+              apt-get update -y
+              apt-get install -y docker.io
+              systemctl enable docker
+              systemctl start docker
+              docker run -d --name redis -p 6379:6379 --restart unless-stopped redis:6
+              EOF
 
   tags = {
     Name = "${var.project}-${var.environment}-redis"
   }
 
   depends_on = [aws_route_table_association.private_assoc_b]
+}
+
+# ------------------------
+# Attach App EC2 to Target Group
+# ------------------------
+resource "aws_lb_target_group_attachment" "app_instance" {
+  target_group_arn = aws_lb_target_group.app_tg.arn
+  target_id        = aws_instance.app.id
+  port             = 8080
 }
 
 # ------------------------
