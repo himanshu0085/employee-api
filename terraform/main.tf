@@ -374,6 +374,9 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git
 systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
+git clone https://github.com/himanshu085/employee-api.git
+cd /home/ubuntu/employee-api
+docker-compose up --build
 
 export SCYLLA_HOST=${aws_instance.scylla.private_ip}
 export REDIS_HOST=${aws_instance.redis.private_ip}
