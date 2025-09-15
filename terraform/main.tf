@@ -149,6 +149,7 @@ resource "aws_route_table_association" "private_assoc_b" {
 # ------------------------
 # Security Groups
 # ------------------------
+
 # ALB SG
 resource "aws_security_group" "alb_sg" {
   vpc_id = aws_vpc.main.id
@@ -173,6 +174,30 @@ resource "aws_security_group" "alb_sg" {
   }
 }
 
+# Bastion SG
+resource "aws_security_group" "bastion_sg" {
+  vpc_id = aws_vpc.main.id
+  name   = "${var.project}-${var.environment}-bastion-sg"
+
+  ingress {
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"] # Open SSH from internet
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-bastion-sg"
+  }
+}
+
 # App EC2 SG
 resource "aws_security_group" "app_sg" {
   vpc_id = aws_vpc.main.id
@@ -185,11 +210,12 @@ resource "aws_security_group" "app_sg" {
     security_groups = [aws_security_group.alb_sg.id]  # Allow ALB traffic
   }
 
+  # SSH only from Bastion
   ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"] # SSH access
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
+    security_groups = [aws_security_group.bastion_sg.id]
   }
 
   egress {
@@ -202,6 +228,24 @@ resource "aws_security_group" "app_sg" {
   tags = {
     Name = "${var.project}-${var.environment}-sg"
   }
+}
+
+# ------------------------
+# Bastion Host
+# ------------------------
+resource "aws_instance" "bastion" {
+  ami           = "ami-0bbdd8c17ed981ef9" # Ubuntu AMI
+  instance_type = "t2.micro"
+  subnet_id     = aws_subnet.public_a.id
+  key_name      = "vmkey" # AWS key pair name (not .pem file)
+
+  vpc_security_group_ids = [aws_security_group.bastion_sg.id]
+
+  tags = {
+    Name = "${var.project}-${var.environment}-bastion"
+  }
+
+  depends_on = [aws_route_table_association.public_assoc_a]
 }
 
 # ------------------------
@@ -263,6 +307,7 @@ resource "aws_instance" "scylla" {
   instance_type          = var.scylla_instance_type
   subnet_id              = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
+  key_name               = "vmkey"
 
   tags = {
     Name = "${var.project}-${var.environment}-scylla"
@@ -278,7 +323,6 @@ systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
 
-# Run Scylla container
 docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest
 EOF
 }
@@ -288,6 +332,7 @@ resource "aws_instance" "redis" {
   instance_type          = var.redis_instance_type
   subnet_id              = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
+  key_name               = "vmkey"
 
   tags = {
     Name = "${var.project}-${var.environment}-redis"
@@ -303,7 +348,6 @@ systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
 
-# Run Redis container
 docker run -d --name redis -p 6379:6379 redis:latest
 EOF
 }
@@ -313,6 +357,7 @@ resource "aws_instance" "app" {
   instance_type          = var.app_instance_type
   subnet_id              = aws_subnet.private_a.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
+  key_name               = "vmkey"
 
   tags = {
     Name = "${var.project}-${var.environment}-app"
@@ -328,19 +373,15 @@ systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
 
-# Set environment variables
 export SCYLLA_HOST=${aws_instance.scylla.private_ip}
 export REDIS_HOST=${aws_instance.redis.private_ip}
 
-# Clone repo
 cd /home/ubuntu
 git clone https://github.com/himanshu085/employee-api.git
 cd employee-api
 
-# Build Docker image
 docker build -t employee-api:latest .
 
-# Run container with environment variables
 docker run -d -p 8080:8080 \
   -e SCYLLA_HOST=$SCYLLA_HOST \
   -e REDIS_HOST=$REDIS_HOST \
