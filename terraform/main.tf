@@ -183,7 +183,7 @@ resource "aws_security_group" "bastion_sg" {
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"] # Open SSH from internet
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   egress {
@@ -207,10 +207,9 @@ resource "aws_security_group" "app_sg" {
     from_port       = 8080
     to_port         = 8080
     protocol        = "tcp"
-    security_groups = [aws_security_group.alb_sg.id]  # Allow ALB traffic
+    security_groups = [aws_security_group.alb_sg.id]
   }
 
-  # SSH only from Bastion
   ingress {
     from_port       = 22
     to_port         = 22
@@ -234,10 +233,10 @@ resource "aws_security_group" "app_sg" {
 # Bastion Host
 # ------------------------
 resource "aws_instance" "bastion" {
-  ami           = "ami-0bbdd8c17ed981ef9" # Ubuntu AMI
+  ami           = "ami-0bbdd8c17ed981ef9"
   instance_type = "t2.micro"
   subnet_id     = aws_subnet.public_a.id
-  key_name      = "vmkey" # AWS key pair name (not .pem file)
+  key_name      = "vmkey"
 
   vpc_security_group_ids = [aws_security_group.bastion_sg.id]
 
@@ -265,7 +264,6 @@ resource "aws_lb" "app_alb" {
   depends_on = [aws_subnet.public_a, aws_subnet.public_b]
 }
 
-# Target Group
 resource "aws_lb_target_group" "app_tg" {
   name        = "${var.project}-${var.environment}-tg"
   port        = 8080
@@ -287,7 +285,6 @@ resource "aws_lb_target_group" "app_tg" {
   }
 }
 
-# Listener
 resource "aws_lb_listener" "app_listener" {
   load_balancer_arn = aws_lb.app_alb.arn
   port              = 80
@@ -317,12 +314,14 @@ resource "aws_instance" "scylla" {
 
   user_data = <<-EOF
 #!/bin/bash
+set -xe
 apt-get update -y
-apt-get install -y docker.io
+DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
 systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
 
+docker rm -f scylla || true
 docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest
 EOF
 }
@@ -342,12 +341,14 @@ resource "aws_instance" "redis" {
 
   user_data = <<-EOF
 #!/bin/bash
+set -xe
 apt-get update -y
-apt-get install -y docker.io
+DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
 systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
 
+docker rm -f redis || true
 docker run -d --name redis -p 6379:6379 redis:latest
 EOF
 }
@@ -367,8 +368,9 @@ resource "aws_instance" "app" {
 
   user_data = <<-EOF
 #!/bin/bash
+set -xe
 apt-get update -y
-apt-get install -y docker.io git
+DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git
 systemctl enable docker
 systemctl start docker
 usermod -aG docker ubuntu
@@ -376,13 +378,16 @@ usermod -aG docker ubuntu
 export SCYLLA_HOST=${aws_instance.scylla.private_ip}
 export REDIS_HOST=${aws_instance.redis.private_ip}
 
-cd /home/ubuntu
-git clone https://github.com/himanshu085/employee-api.git
-cd employee-api
+if [ ! -d "/home/ubuntu/employee-api" ]; then
+  cd /home/ubuntu
+  git clone https://github.com/himanshu085/employee-api.git
+fi
 
+cd /home/ubuntu/employee-api
 docker build -t employee-api:latest .
 
-docker run -d -p 8080:8080 \
+docker rm -f employee-api || true
+docker run -d --name employee-api -p 8080:8080 \
   -e SCYLLA_HOST=$SCYLLA_HOST \
   -e REDIS_HOST=$REDIS_HOST \
   employee-api:latest
