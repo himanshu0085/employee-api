@@ -365,19 +365,25 @@ provisioner "remote-exec" {
     "sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y needrestart || true",
     "sudo DEBIAN_FRONTEND=noninteractive apt-get update -y",
     "sudo DEBIAN_FRONTEND=noninteractive apt-get -y upgrade",
-    "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git curl",
+    "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
+
+    # Install Docker (official repo)
+    "sudo install -m 0755 -d /etc/apt/keyrings",
+    "curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg",
+    "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable\" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null",
+    "sudo apt-get update -y",
+    "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
 
     # Docker permissions
     "sudo usermod -aG docker ubuntu",
-    "newgrp docker",
 
     # Clone repo
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-    # Run docker compose
-    "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
-    "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
+    # Run docker compose (plugin is available now)
+    "cd /home/ubuntu/employee-api && docker compose down -v || true",
+    "cd /home/ubuntu/employee-api && docker compose up --build -d",
 
     # Give migrations + DB time
     "echo 'Waiting 60s for DB migrations to complete...'",
