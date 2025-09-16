@@ -275,11 +275,11 @@ resource "aws_instance" "scylla" {
   connection {
     type        = "ssh"
     user        = "ubuntu"
-    private_key = file("~/.ssh/vmkey.pem")
+    private_key = file(var.private_key_path)
     host        = self.private_ip
     bastion_host = aws_instance.app.public_ip
     bastion_user = "ubuntu"
-    bastion_private_key = file("~/.ssh/vmkey.pem")
+    bastion_private_key = file(var.private_key_path)
   }
 
   provisioner "remote-exec" {
@@ -312,11 +312,11 @@ resource "aws_instance" "redis" {
   connection {
     type        = "ssh"
     user        = "ubuntu"
-    private_key = file("~/.ssh/vmkey.pem")
+    private_key = file(var.private_key_path)
     host        = self.private_ip
     bastion_host = aws_instance.app.public_ip
     bastion_user = "ubuntu"
-    bastion_private_key = file("~/.ssh/vmkey.pem")
+    bastion_private_key = file(var.private_key_path)
   }
 
   provisioner "remote-exec" {
@@ -349,7 +349,7 @@ resource "aws_instance" "app" {
   connection {
     type        = "ssh"
     user        = "ubuntu"
-    private_key = file("~/.ssh/vmkey.pem")
+    private_key = file(var.private_key_path)
     host        = self.public_ip
   }
 
