@@ -361,11 +361,10 @@ resource "aws_instance" "app" {
 
 provisioner "remote-exec" {
   inline = [
-    # Disable interactive prompts for apt
+    # Disable needrestart completely
     "sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y needrestart || true",
-    "sudo DEBIAN_FRONTEND=noninteractive apt-get update -y",
-    "sudo DEBIAN_FRONTEND=noninteractive apt-get -y upgrade",
-    "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
+    "sudo apt-get update -y",
+    "sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
 
     # Install Docker (official repo)
     "sudo install -m 0755 -d /etc/apt/keyrings",
