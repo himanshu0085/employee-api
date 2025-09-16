@@ -4,7 +4,6 @@ import (
 	docs "employee-api/docs"
 	"employee-api/middleware"
 	"employee-api/routes"
-
 	"github.com/gin-gonic/gin"
 	"github.com/penglongli/gin-metrics/ginmetrics"
 	"github.com/sirupsen/logrus"
@@ -16,7 +15,7 @@ var router = gin.New()
 
 func init() {
 	logrus.SetLevel(logrus.InfoLevel)
-	logrus.SetFormatter(&logrus.JSONFormatter{})
+	logrus.SetFormatter(&logrus.JSONFormatter{}) // JSON logs
 }
 
 // @title Employee API
@@ -42,15 +41,20 @@ func main() {
 	router.Use(gin.Recovery())
 	router.Use(middleware.LoggingMiddleware())
 
-	// set swagger base path
-	docs.SwaggerInfo.BasePath = "/api/v1"
-
-	// register routes
 	v1 := router.Group("/api/v1")
+	docs.SwaggerInfo.BasePath = "/api/v1/employee"
 	routes.CreateRouterForEmployee(v1)
 
-	// ✅ dynamic swagger: no host/IP hardcoded
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerfiles.Handler))
+	// Dynamic Swagger URL
+	router.GET("/swagger/*any", func(c *gin.Context) {
+		host := c.Request.Host
+		scheme := "http"
+		if c.Request.TLS != nil {
+			scheme = "https"
+		}
+		url := ginSwagger.URL(scheme + "://" + host + "/swagger/doc.json")
+		ginSwagger.WrapHandler(swaggerfiles.Handler, url)(c)
+	})
 
 	router.Run(":8080")
 }
