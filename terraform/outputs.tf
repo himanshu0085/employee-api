@@ -3,9 +3,9 @@ output "alb_dns" {
   value       = aws_lb.app_alb.dns_name
 }
 
-output "app_private_ip" {
-  description = "App EC2 Private IP"
-  value       = aws_instance.app.private_ip
+output "app_public_ip" {
+  description = "App EC2 Public IP"
+  value       = aws_instance.app.public_ip
 }
 
 output "scylla_private_ip" {
