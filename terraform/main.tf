@@ -355,12 +355,9 @@ resource "aws_instance" "app" {
 
   provisioner "remote-exec" {
     inline = [
-      "set -xe",
-    "sudo apt-get update -y",
-    # install Docker & docker-compose
-    "sudo apt-get install -y docker.io git curl",
-    "sudo curl -L \"https://github.com/docker/compose/releases/download/1.29.2/docker-compose-$(uname -s)-$(uname -m)\" -o /usr/local/bin/docker-compose",
-    "sudo chmod +x /usr/local/bin/docker-compose",
+   "set -xe",
+    "sudo apt-get update -y || (sleep 20 && sudo apt-get update -y)",
+    "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git docker-compose-plugin",
     "sudo systemctl enable docker",
     "sudo systemctl start docker",
     "sudo usermod -aG docker ubuntu",
@@ -369,10 +366,14 @@ resource "aws_instance" "app" {
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-    # use docker-compose
-    "cd /home/ubuntu/employee-api && sudo docker-compose down -v || true",
-    "cd /home/ubuntu/employee-api && sudo docker-compose up --build -d"
-    ]
+    # stop old containers and start fresh
+    "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
+    "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
+
+    # 🔹 wait for app health endpoint
+    "echo 'Waiting for app to become healthy...'",
+    "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && break || sleep 10; done"
+  ]
   }
 }
 
