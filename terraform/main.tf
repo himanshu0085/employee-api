@@ -395,10 +395,6 @@ provisioner "remote-exec" {
     # 🔹 Wait explicitly for migrate + DBs
     "echo 'Sleeping 60s to let migrations & DBs stabilize...'",
     "sleep 60",
-
-    # Wait for app health
-    "echo 'Waiting for app to become healthy...'",
-    "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && break || sleep 10; done"
   ]
 }
 }
