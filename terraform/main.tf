@@ -355,35 +355,38 @@ resource "aws_instance" "app" {
 
  provisioner "remote-exec" {
   inline = [
-    # ensure non-interactive apt
+    # Disable interactive prompts
     "export DEBIAN_FRONTEND=noninteractive",
 
-    # safe system update without prompts
+    # Remove needrestart so it never asks about daemon restarts
+    "sudo apt-get remove -y needrestart || true",
+
+    # Update and upgrade without prompts
     "sudo apt-get update -y || true",
     "sudo apt-get -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' -y upgrade || true",
 
-    # dependencies
+    # Install dependencies
     "sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
 
-    # install Docker
+    # Install Docker
     "sudo install -m 0755 -d /etc/apt/keyrings",
     "curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg",
     "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable\" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null",
     "sudo apt-get update -y",
     "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
 
-    # add ubuntu user to docker group
+    # Add ubuntu user to docker group
     "sudo usermod -aG docker ubuntu",
 
-    # clone repo fresh
+    # Clone repo fresh
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-    # stop old containers and start fresh
+    # Stop old containers and start fresh
     "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
     "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
-    # 🔹 wait for app health endpoint
+    # Wait for app health
     "echo 'Waiting for app to become healthy...'",
     "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && break || sleep 10; done"
   ]
