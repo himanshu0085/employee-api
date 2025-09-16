@@ -373,9 +373,8 @@ resource "aws_instance" "app" {
     "sudo apt-get update -y",
     "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin",
 
-    # Install docker-compose (binary way)
-    "DOCKER_COMPOSE_VERSION=2.24.6",
-    "sudo curl -SL \"https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-$(uname -s)-$(uname -m)\" -o /usr/local/bin/docker-compose",
+    # Install docker-compose (pin version directly in string, no Terraform vars)
+    "sudo curl -SL https://github.com/docker/compose/releases/download/v2.24.6/docker-compose-$(uname -s)-$(uname -m) -o /usr/local/bin/docker-compose",
     "sudo chmod +x /usr/local/bin/docker-compose",
 
     # Enable docker service
@@ -388,16 +387,13 @@ resource "aws_instance" "app" {
     # ---------------------
     # Deploy app
     # ---------------------
-
-    # clone repo fresh
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-    # stop old containers and start fresh
     "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
     "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
-    # wait for app health endpoint
+    # Wait for app health
     "echo 'Waiting for app to become healthy...'",
     "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && echo 'App is healthy' && break || sleep 10; done"
   ]
