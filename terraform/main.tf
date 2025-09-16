@@ -361,39 +361,40 @@ resource "aws_instance" "app" {
 
 provisioner "remote-exec" {
   inline = [
-    # Disable interactive prompts
-    "export DEBIAN_FRONTEND=noninteractive",
-
-    # Remove needrestart so it never asks about daemon restarts
+    # ------------------------
+    # Remove needrestart before anything
+    # ------------------------
     "sudo apt-get remove -y needrestart || true",
 
-    # Update and upgrade without prompts
-    "sudo apt-get update -y || true",
-    "sudo apt-get -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' -y upgrade || true",
-
-    # Install dependencies
-    "sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
-
-    # Install Docker
-    "sudo install -m 0755 -d /etc/apt/keyrings",
-    "curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg",
-    "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable\" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null",
+    # ------------------------
+    # Update & Upgrade
+    # ------------------------
     "sudo apt-get update -y",
-    "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
+    "sudo DEBIAN_FRONTEND=noninteractive apt-get -y upgrade",
+    "sudo apt-get install -y docker.io git curl",
 
-    # Add ubuntu user to docker group
+    # ------------------------
+    # Docker setup
+    # ------------------------
     "sudo usermod -aG docker ubuntu",
+    "newgrp docker",
 
+    # ------------------------
     # Clone repo fresh
+    # ------------------------
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-    # Stop old containers and start fresh
+    # ------------------------
+    # Stop old containers & start fresh
+    # ------------------------
     "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
     "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
-    # 🔹 Wait explicitly for migrate + DBs
-    "echo 'Sleeping 60s to let migrations & DBs stabilize...'",
+    # ------------------------
+    # Wait for migrations (extra 60 sec)
+    # ------------------------
+    "echo 'Waiting 60s for DB migrations to complete...'",
     "sleep 60",
   ]
 }
