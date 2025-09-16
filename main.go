@@ -37,8 +37,12 @@ func main() {
 	docs.SwaggerInfo.BasePath = "/api/v1/employee"
 	routes.CreateRouterForEmployee(v1)
 
-	// Swagger UI (dynamic URL, works with public IP or domain)
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerfiles.Handler))
+	// Swagger UI with dynamic host
+	router.GET("/swagger/*any", func(c *gin.Context) {
+		// Dynamically set Swagger host from request
+		docs.SwaggerInfo.Host = c.Request.Host
+		ginSwagger.WrapHandler(swaggerfiles.Handler)(c)
+	})
 
 	// Start server
 	if err := router.Run(":8080"); err != nil {
