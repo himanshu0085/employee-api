@@ -2,18 +2,18 @@ FROM golang:1.20 as builder
 
 WORKDIR /go/src/employee-api
 
-COPY go.mod go.mod
-COPY go.sum go.sum
-
+COPY go.mod go.sum ./
 RUN go mod download
+
 COPY client/ client/
 COPY config/ config/
 COPY middleware/ middleware/
 COPY model/ model/
 COPY routes/ routes/
-COPY api/ api/ 
+COPY api/ api/
 COPY docs/ docs/
 COPY main.go main.go
+
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GO111MODULE=on go build -a -o employee-api main.go
 
 FROM alpine:3.18.0
