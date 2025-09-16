@@ -53,18 +53,21 @@ pipeline {
             }
         }
 
-        stage('Infra Provisioning with deployment via user_data') {
+        stage('Infra Provisioning with remote-exec') {
             steps {
                 withCredentials([
                     string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                    string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+                    string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY'),
+                    file(credentialsId: 'vmkey-credential-id', variable: 'VMKEY')   // 🔑 PEM file
                 ]) {
                     dir("${TERRAFORM_DIR}") {
                         echo "Running Terraform..."
                         sh """
                             export AWS_DEFAULT_REGION=us-east-1
                             terraform init
-                            terraform plan -out=tfplan -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
+                            terraform plan -out=tfplan \
+                                -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}" \
+                                -var "private_key_path=$VMKEY"
                             terraform apply -auto-approve tfplan
                             terraform output -raw alb_dns > ../alb_dns.txt
                         """
@@ -73,7 +76,6 @@ pipeline {
             }
         }
 
-        
         stage('Post-Deployment Validation') {
             steps {
                 script {
@@ -101,12 +103,15 @@ pipeline {
                     echo "⚡ Destroying Terraform-managed infrastructure..."
                     withCredentials([
                         string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                        string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+                        string(credentialsId: 'aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY'),
+                        file(credentialsId: 'vmkey-credential-id', variable: 'VMKEY')   // 🔑 ensure destroy also works
                     ]) {
                         dir("${TERRAFORM_DIR}") {
                             sh """
                                 export AWS_DEFAULT_REGION=us-east-1
-                                terraform destroy -auto-approve -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}"
+                                terraform destroy -auto-approve \
+                                    -var "app_image=${DOCKER_REGISTRY}:${BUILD_NUMBER}" \
+                                    -var "private_key_path=$VMKEY"
                             """
                         }
                     }
