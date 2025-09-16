@@ -353,14 +353,14 @@ resource "aws_instance" "app" {
     host        = self.public_ip
   }
 
-  provisioner "remote-exec" {
+ provisioner "remote-exec" {
   inline = [
     # ensure non-interactive apt
     "export DEBIAN_FRONTEND=noninteractive",
 
-    # system update without prompts
+    # safe system update without prompts
     "sudo apt-get update -y || true",
-    "sudo apt-get -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' upgrade -y || true",
+    "sudo apt-get -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' -y upgrade || true",
 
     # dependencies
     "sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
