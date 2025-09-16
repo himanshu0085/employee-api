@@ -355,47 +355,37 @@ resource "aws_instance" "app" {
 
   provisioner "remote-exec" {
   inline = [
-    # Wait for cloud-init
-    "sleep 30",
+    # ensure non-interactive apt
+    "export DEBIAN_FRONTEND=noninteractive",
 
-    # ---------------------
-    # Install Docker + Compose
-    # ---------------------
+    # system update without prompts
     "sudo apt-get update -y || true",
-    "sudo apt-get upgrade -y || true",
+    "sudo apt-get -o Dpkg::Options::='--force-confdef' -o Dpkg::Options::='--force-confold' upgrade -y || true",
+
+    # dependencies
     "sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
 
+    # install Docker
     "sudo install -m 0755 -d /etc/apt/keyrings",
     "curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg",
-    "sudo chmod a+r /etc/apt/keyrings/docker.gpg",
     "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable\" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null",
-
     "sudo apt-get update -y",
-    "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin",
+    "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
 
-    # Install docker-compose (pin version directly in string, no Terraform vars)
-    "sudo curl -SL https://github.com/docker/compose/releases/download/v2.24.6/docker-compose-$(uname -s)-$(uname -m) -o /usr/local/bin/docker-compose",
-    "sudo chmod +x /usr/local/bin/docker-compose",
-
-    # Enable docker service
-    "sudo systemctl enable docker",
-    "sudo systemctl start docker",
-
-    # Add ubuntu user to docker group
+    # add ubuntu user to docker group
     "sudo usermod -aG docker ubuntu",
 
-    # ---------------------
-    # Deploy app
-    # ---------------------
+    # clone repo fresh
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
+    # stop old containers and start fresh
     "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
     "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
-    # Wait for app health
+    # 🔹 wait for app health endpoint
     "echo 'Waiting for app to become healthy...'",
-    "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && echo 'App is healthy' && break || sleep 10; done"
+    "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && break || sleep 10; done"
   ]
 }
 }
