@@ -354,13 +354,40 @@ resource "aws_instance" "app" {
   }
 
   provisioner "remote-exec" {
-    inline = [
-   "set -xe",
-    "sudo apt-get update -y || (sleep 20 && sudo apt-get update -y)",
-    "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git docker-compose-plugin",
+  inline = [
+    # Wait for cloud-init
+    "sleep 30",
+
+    # ---------------------
+    # Install Docker + Compose
+    # ---------------------
+    "sudo apt-get update -y || true",
+    "sudo apt-get upgrade -y || true",
+    "sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
+
+    "sudo install -m 0755 -d /etc/apt/keyrings",
+    "curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg",
+    "sudo chmod a+r /etc/apt/keyrings/docker.gpg",
+    "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable\" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null",
+
+    "sudo apt-get update -y",
+    "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin",
+
+    # Install docker-compose (binary way)
+    "DOCKER_COMPOSE_VERSION=2.24.6",
+    "sudo curl -SL \"https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-$(uname -s)-$(uname -m)\" -o /usr/local/bin/docker-compose",
+    "sudo chmod +x /usr/local/bin/docker-compose",
+
+    # Enable docker service
     "sudo systemctl enable docker",
     "sudo systemctl start docker",
+
+    # Add ubuntu user to docker group
     "sudo usermod -aG docker ubuntu",
+
+    # ---------------------
+    # Deploy app
+    # ---------------------
 
     # clone repo fresh
     "rm -rf /home/ubuntu/employee-api || true",
@@ -370,11 +397,11 @@ resource "aws_instance" "app" {
     "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
     "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
-    # 🔹 wait for app health endpoint
+    # wait for app health endpoint
     "echo 'Waiting for app to become healthy...'",
-    "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && break || sleep 10; done"
+    "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && echo 'App is healthy' && break || sleep 10; done"
   ]
-  }
+}
 }
 
 # ------------------------
