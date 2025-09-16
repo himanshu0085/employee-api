@@ -356,19 +356,22 @@ resource "aws_instance" "app" {
   provisioner "remote-exec" {
     inline = [
       "set -xe",
-      "sudo apt-get update -y",
-      "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git docker-compose-plugin",
-      "sudo systemctl enable docker",
-      "sudo systemctl start docker",
-      "sudo usermod -aG docker ubuntu",
+    "sudo apt-get update -y",
+    # install Docker & docker-compose
+    "sudo apt-get install -y docker.io git curl",
+    "sudo curl -L \"https://github.com/docker/compose/releases/download/1.29.2/docker-compose-$(uname -s)-$(uname -m)\" -o /usr/local/bin/docker-compose",
+    "sudo chmod +x /usr/local/bin/docker-compose",
+    "sudo systemctl enable docker",
+    "sudo systemctl start docker",
+    "sudo usermod -aG docker ubuntu",
 
-      # clone repo fresh
-      "rm -rf /home/ubuntu/employee-api || true",
-      "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
+    # clone repo fresh
+    "rm -rf /home/ubuntu/employee-api || true",
+    "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-      # use docker-compose
-      "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
-      "cd /home/ubuntu/employee-api && sudo docker compose up --build -d"
+    # use docker-compose
+    "cd /home/ubuntu/employee-api && sudo docker-compose down -v || true",
+    "cd /home/ubuntu/employee-api && sudo docker-compose up --build -d"
     ]
   }
 }
