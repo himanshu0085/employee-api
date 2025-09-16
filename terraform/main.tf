@@ -340,6 +340,12 @@ resource "aws_instance" "app" {
   vpc_security_group_ids = [aws_security_group.app_sg.id]
   key_name               = "vmkey"
 
+  # 🔹 Set disk size
+  root_block_device {
+    volume_size = 30        # 30 GB root disk
+    volume_type = "gp3"     # General Purpose SSD (recommended)
+  }
+
   tags = {
     Name = "${var.project}-${var.environment}-app"
   }
@@ -353,7 +359,7 @@ resource "aws_instance" "app" {
     host        = self.public_ip
   }
 
- provisioner "remote-exec" {
+provisioner "remote-exec" {
   inline = [
     # Disable interactive prompts
     "export DEBIAN_FRONTEND=noninteractive",
@@ -386,12 +392,17 @@ resource "aws_instance" "app" {
     "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
     "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
+    # 🔹 Wait explicitly for migrate + DBs
+    "echo 'Sleeping 60s to let migrations & DBs stabilize...'",
+    "sleep 60",
+
     # Wait for app health
     "echo 'Waiting for app to become healthy...'",
     "for i in {1..15}; do curl -f http://localhost:8080/api/v1/employee/health && break || sleep 10; done"
   ]
 }
 }
+
 
 # ------------------------
 # Register App with Target Group
