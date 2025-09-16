@@ -58,3 +58,8 @@ variable "app_image" {
   description = "Container image"
   default     = "employee-api:latest"
 }
+
+variable "private_key_path" {
+  type        = string
+  description = "Path to SSH private key"
+}
