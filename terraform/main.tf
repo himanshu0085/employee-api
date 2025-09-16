@@ -373,16 +373,16 @@ provisioner "remote-exec" {
     "sudo apt-get update -y",
     "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
 
-    # Docker permissions
+    # Docker permissions (applies after re-login, so not useful in this inline run)
     "sudo usermod -aG docker ubuntu",
 
     # Clone repo
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-    # Run docker compose (plugin is available now)
-    "cd /home/ubuntu/employee-api && docker compose down -v || true",
-    "cd /home/ubuntu/employee-api && docker compose up --build -d",
+    # Run docker compose (always with sudo)
+    "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
+    "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
     # Give migrations + DB time
     "echo 'Waiting 60s for DB migrations to complete...'",
