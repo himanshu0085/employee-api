@@ -40,7 +40,7 @@ variable "private_subnet_cidr_b" {
 
 variable "app_instance_type" {
   type    = string
-  default = "t3.micro"
+  default = "t3.medium"
 }
 
 variable "scylla_instance_type" {
@@ -56,4 +56,5 @@ variable "redis_instance_type" {
 variable "app_image" {
   type        = string
   description = "Container image"
+  default     = "employee-api:latest"
 }
