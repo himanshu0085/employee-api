@@ -174,16 +174,23 @@ resource "aws_security_group" "alb_sg" {
   }
 }
 
-# Bastion SG
-resource "aws_security_group" "bastion_sg" {
+# App EC2 SG (used also as bastion)
+resource "aws_security_group" "app_sg" {
   vpc_id = aws_vpc.main.id
-  name   = "${var.project}-${var.environment}-bastion-sg"
+  name   = "${var.project}-${var.environment}-app-sg"
+
+  ingress {
+    from_port   = 8080
+    to_port     = 8080
+    protocol    = "tcp"
+    security_groups = [aws_security_group.alb_sg.id]
+  }
 
   ingress {
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = ["0.0.0.0/0"] # allow SSH to App
   }
 
   egress {
@@ -194,57 +201,8 @@ resource "aws_security_group" "bastion_sg" {
   }
 
   tags = {
-    Name = "${var.project}-${var.environment}-bastion-sg"
+    Name = "${var.project}-${var.environment}-app-sg"
   }
-}
-
-# App EC2 SG
-resource "aws_security_group" "app_sg" {
-  vpc_id = aws_vpc.main.id
-  name   = "${var.project}-${var.environment}-sg"
-
-  ingress {
-    from_port       = 8080
-    to_port         = 8080
-    protocol        = "tcp"
-    security_groups = [aws_security_group.alb_sg.id]
-  }
-
-  ingress {
-    from_port       = 22
-    to_port         = 22
-    protocol        = "tcp"
-    security_groups = [aws_security_group.bastion_sg.id]
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Name = "${var.project}-${var.environment}-sg"
-  }
-}
-
-# ------------------------
-# Bastion Host
-# ------------------------
-resource "aws_instance" "bastion" {
-  ami           = "ami-0bbdd8c17ed981ef9"
-  instance_type = "t2.micro"
-  subnet_id     = aws_subnet.public_a.id
-  key_name      = "vmkey"
-
-  vpc_security_group_ids = [aws_security_group.bastion_sg.id]
-
-  tags = {
-    Name = "${var.project}-${var.environment}-bastion"
-  }
-
-  depends_on = [aws_route_table_association.public_assoc_a]
 }
 
 # ------------------------
@@ -299,6 +257,8 @@ resource "aws_lb_listener" "app_listener" {
 # ------------------------
 # EC2 Instances
 # ------------------------
+
+# Scylla in Private Subnet
 resource "aws_instance" "scylla" {
   ami                    = "ami-0bbdd8c17ed981ef9"
   instance_type          = var.scylla_instance_type
@@ -312,20 +272,30 @@ resource "aws_instance" "scylla" {
 
   depends_on = [aws_route_table_association.private_assoc_b]
 
-  user_data = <<-EOF
-#!/bin/bash
-set -xe
-apt-get update -y
-DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
-systemctl enable docker
-systemctl start docker
-usermod -aG docker ubuntu
+  connection {
+    type        = "ssh"
+    user        = "ubuntu"
+    private_key = file("~/.ssh/vmkey.pem")
+    host        = self.private_ip
+    bastion_host = aws_instance.app.public_ip
+    bastion_user = "ubuntu"
+    bastion_private_key = file("~/.ssh/vmkey.pem")
+  }
 
-docker rm -f scylla || true
-docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest
-EOF
+  provisioner "remote-exec" {
+    inline = [
+      "sudo apt-get update -y",
+      "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io",
+      "sudo systemctl enable docker",
+      "sudo systemctl start docker",
+      "sudo usermod -aG docker ubuntu",
+      "sudo docker rm -f scylla || true",
+      "sudo docker run -d --name scylla -p 9042:9042 scylladb/scylla:latest"
+    ]
+  }
 }
 
+# Redis in Private Subnet
 resource "aws_instance" "redis" {
   ami                    = "ami-0bbdd8c17ed981ef9"
   instance_type          = var.redis_instance_type
@@ -339,24 +309,34 @@ resource "aws_instance" "redis" {
 
   depends_on = [aws_route_table_association.private_assoc_b]
 
-  user_data = <<-EOF
-#!/bin/bash
-set -xe
-apt-get update -y
-DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
-systemctl enable docker
-systemctl start docker
-usermod -aG docker ubuntu
+  connection {
+    type        = "ssh"
+    user        = "ubuntu"
+    private_key = file("~/.ssh/vmkey.pem")
+    host        = self.private_ip
+    bastion_host = aws_instance.app.public_ip
+    bastion_user = "ubuntu"
+    bastion_private_key = file("~/.ssh/vmkey.pem")
+  }
 
-docker rm -f redis || true
-docker run -d --name redis -p 6379:6379 redis:latest
-EOF
+  provisioner "remote-exec" {
+    inline = [
+      "sudo apt-get update -y",
+      "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io",
+      "sudo systemctl enable docker",
+      "sudo systemctl start docker",
+      "sudo usermod -aG docker ubuntu",
+      "sudo docker rm -f redis || true",
+      "sudo docker run -d --name redis -p 6379:6379 redis:latest"
+    ]
+  }
 }
 
+# App in Public Subnet (also bastion)
 resource "aws_instance" "app" {
   ami                    = "ami-0bbdd8c17ed981ef9"
   instance_type          = var.app_instance_type
-  subnet_id              = aws_subnet.private_a.id
+  subnet_id              = aws_subnet.public_a.id
   vpc_security_group_ids = [aws_security_group.app_sg.id]
   key_name               = "vmkey"
 
@@ -364,41 +344,37 @@ resource "aws_instance" "app" {
     Name = "${var.project}-${var.environment}-app"
   }
 
-  depends_on = [aws_route_table_association.private_assoc_a, aws_instance.scylla, aws_instance.redis]
+  depends_on = [aws_route_table_association.public_assoc_a]
 
-  user_data = <<-EOF
-#!/bin/bash
-set -xe
-apt-get update -y
-DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git
-systemctl enable docker
-systemctl start docker
-usermod -aG docker ubuntu
-git clone https://github.com/himanshu085/employee-api.git
-cd /home/ubuntu/employee-api
-docker-compose up --build
+  connection {
+    type        = "ssh"
+    user        = "ubuntu"
+    private_key = file("~/.ssh/vmkey.pem")
+    host        = self.public_ip
+  }
 
-export SCYLLA_HOST=${aws_instance.scylla.private_ip}
-export REDIS_HOST=${aws_instance.redis.private_ip}
+  provisioner "remote-exec" {
+    inline = [
+      "set -xe",
+      "sudo apt-get update -y",
+      "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git docker-compose-plugin",
+      "sudo systemctl enable docker",
+      "sudo systemctl start docker",
+      "sudo usermod -aG docker ubuntu",
 
-if [ ! -d "/home/ubuntu/employee-api" ]; then
-  cd /home/ubuntu
-  git clone https://github.com/himanshu085/employee-api.git
-fi
+      # clone repo fresh
+      "rm -rf /home/ubuntu/employee-api || true",
+      "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-cd /home/ubuntu/employee-api
-docker build -t employee-api:latest .
-
-docker rm -f employee-api || true
-docker run -d --name employee-api -p 8080:8080 \
-  -e SCYLLA_HOST=$SCYLLA_HOST \
-  -e REDIS_HOST=$REDIS_HOST \
-  employee-api:latest
-EOF
+      # use docker-compose
+      "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
+      "cd /home/ubuntu/employee-api && sudo docker compose up --build -d"
+    ]
+  }
 }
 
 # ------------------------
-# Register App Instance with Target Group
+# Register App with Target Group
 # ------------------------
 resource "aws_lb_target_group_attachment" "app_tg_attachment" {
   target_group_arn = aws_lb_target_group.app_tg.arn
