@@ -361,39 +361,25 @@ resource "aws_instance" "app" {
 
 provisioner "remote-exec" {
   inline = [
-    # ------------------------
-    # Remove needrestart before anything
-    # ------------------------
-    "sudo apt-get remove -y needrestart || true",
-
-    # ------------------------
-    # Update & Upgrade
-    # ------------------------
-    "sudo apt-get update -y",
+    # Disable interactive prompts for apt
+    "sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y needrestart || true",
+    "sudo DEBIAN_FRONTEND=noninteractive apt-get update -y",
     "sudo DEBIAN_FRONTEND=noninteractive apt-get -y upgrade",
-    "sudo apt-get install -y docker.io git curl",
+    "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io git curl",
 
-    # ------------------------
-    # Docker setup
-    # ------------------------
+    # Docker permissions
     "sudo usermod -aG docker ubuntu",
     "newgrp docker",
 
-    # ------------------------
-    # Clone repo fresh
-    # ------------------------
+    # Clone repo
     "rm -rf /home/ubuntu/employee-api || true",
     "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
 
-    # ------------------------
-    # Stop old containers & start fresh
-    # ------------------------
+    # Run docker compose
     "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
     "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
 
-    # ------------------------
-    # Wait for migrations (extra 60 sec)
-    # ------------------------
+    # Give migrations + DB time
     "echo 'Waiting 60s for DB migrations to complete...'",
     "sleep 60",
   ]
