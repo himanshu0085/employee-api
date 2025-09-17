@@ -180,9 +180,9 @@ resource "aws_security_group" "app_sg" {
   name   = "${var.project}-${var.environment}-app-sg"
 
   ingress {
-    from_port   = 8080
-    to_port     = 8080
-    protocol    = "tcp"
+    from_port       = 8080
+    to_port         = 8080
+    protocol        = "tcp"
     security_groups = [aws_security_group.alb_sg.id]
   }
 
@@ -190,7 +190,7 @@ resource "aws_security_group" "app_sg" {
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"] # allow SSH to App
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   egress {
@@ -230,7 +230,7 @@ resource "aws_lb_target_group" "app_tg" {
   vpc_id      = aws_vpc.main.id
 
   health_check {
-    path                = "/api/v1/employee/health"
+    path                = "/swagger/index.html"
     interval            = 30
     timeout             = 5
     healthy_threshold   = 2
@@ -255,6 +255,58 @@ resource "aws_lb_listener" "app_listener" {
 }
 
 # ------------------------
+# IAM Role + Policy for S3
+# ------------------------
+resource "aws_iam_role" "app_role" {
+  name = "${var.project}-${var.environment}-app-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_policy" "app_s3_policy" {
+  name        = "${var.project}-${var.environment}-app-s3-policy"
+  description = "Allow EC2 to read setup.sh from S3 bucket"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:ListBucket"
+        ]
+        Resource = [
+          "arn:aws:s3:::jenkinsbackup085",
+          "arn:aws:s3:::jenkinsbackup085/*"
+        ]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "app_s3_attach" {
+  role       = aws_iam_role.app_role.name
+  policy_arn = aws_iam_policy.app_s3_policy.arn
+}
+
+resource "aws_iam_instance_profile" "app_instance_profile" {
+  name = "${var.project}-${var.environment}-app-instance-profile"
+  role = aws_iam_role.app_role.name
+}
+
+# ------------------------
 # EC2 Instances
 # ------------------------
 
@@ -273,12 +325,12 @@ resource "aws_instance" "scylla" {
   depends_on = [aws_route_table_association.private_assoc_b]
 
   connection {
-    type        = "ssh"
-    user        = "ubuntu"
-    private_key = file(var.private_key_path)
-    host        = self.private_ip
-    bastion_host = aws_instance.app.public_ip
-    bastion_user = "ubuntu"
+    type                = "ssh"
+    user                = "ubuntu"
+    private_key         = file(var.private_key_path)
+    host                = self.private_ip
+    bastion_host        = aws_instance.app.public_ip
+    bastion_user        = "ubuntu"
     bastion_private_key = file(var.private_key_path)
   }
 
@@ -310,12 +362,12 @@ resource "aws_instance" "redis" {
   depends_on = [aws_route_table_association.private_assoc_b]
 
   connection {
-    type        = "ssh"
-    user        = "ubuntu"
-    private_key = file(var.private_key_path)
-    host        = self.private_ip
-    bastion_host = aws_instance.app.public_ip
-    bastion_user = "ubuntu"
+    type                = "ssh"
+    user                = "ubuntu"
+    private_key         = file(var.private_key_path)
+    host                = self.private_ip
+    bastion_host        = aws_instance.app.public_ip
+    bastion_user        = "ubuntu"
     bastion_private_key = file(var.private_key_path)
   }
 
@@ -340,10 +392,11 @@ resource "aws_instance" "app" {
   vpc_security_group_ids = [aws_security_group.app_sg.id]
   key_name               = "vmkey"
 
-  # 🔹 Set disk size
+  iam_instance_profile   = aws_iam_instance_profile.app_instance_profile.name
+
   root_block_device {
-    volume_size = 30        # 30 GB root disk
-    volume_type = "gp3"     # General Purpose SSD (recommended)
+    volume_size = 30
+    volume_type = "gp3"
   }
 
   tags = {
@@ -359,38 +412,22 @@ resource "aws_instance" "app" {
     host        = self.public_ip
   }
 
-provisioner "remote-exec" {
-  inline = [
-    # Disable needrestart completely
-    "sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y needrestart || true",
-    "sudo apt-get update -y",
-    "sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common git",
+  provisioner "remote-exec" {
+    inline = [
+      "sudo apt-get update -y",
+      "sudo apt-get install -y unzip curl",
 
-    # Install Docker (official repo)
-    "sudo install -m 0755 -d /etc/apt/keyrings",
-    "curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg",
-    "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable\" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null",
-    "sudo apt-get update -y",
-    "sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
+      "curl 'https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip' -o 'awscliv2.zip'",
+      "unzip -o awscliv2.zip",
+      "sudo ./aws/install",
 
-    # Docker permissions (applies after re-login, so not useful in this inline run)
-    "sudo usermod -aG docker ubuntu",
+      "aws s3 cp s3://jenkinsbackup085/setup.sh /home/ubuntu/setup.sh",
 
-    # Clone repo
-    "rm -rf /home/ubuntu/employee-api || true",
-    "git clone https://github.com/himanshu085/employee-api.git /home/ubuntu/employee-api",
-
-    # Run docker compose (always with sudo)
-    "cd /home/ubuntu/employee-api && sudo docker compose down -v || true",
-    "cd /home/ubuntu/employee-api && sudo docker compose up --build -d",
-
-    # Give migrations + DB time
-    "echo 'Waiting 60s for DB migrations to complete...'",
-    "sleep 60",
-  ]
+      "chmod +x /home/ubuntu/setup.sh",
+      "bash /home/ubuntu/setup.sh"
+    ]
+  }
 }
-}
-
 
 # ------------------------
 # Register App with Target Group
