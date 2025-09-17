@@ -49,7 +49,7 @@ pipeline {
                 }
             }
         }
-        stage('Infra Provisioning with deployment via user_data') {
+        stage('Infra Provisioning with deployment via remote execution') {
             steps {
                 withCredentials([
                     string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
@@ -76,7 +76,7 @@ pipeline {
             steps {
                 script {
                     def albDns = readFile('alb_dns.txt').trim()
-                    def healthUrl = "http://${albDns}:8080/swagger/index.html"
+                    def healthUrl = "http://${albDns}/swagger/index.html"
                     echo "Running smoke test on ${healthUrl} ..."
                     sh "curl -f ${healthUrl} || exit 1"
                 }
