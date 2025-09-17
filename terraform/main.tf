@@ -149,6 +149,7 @@ resource "aws_route_table_association" "private_assoc_b" {
 # ------------------------
 # Security Groups
 # ------------------------
+# ALB SG
 resource "aws_security_group" "alb_sg" {
   vpc_id = aws_vpc.main.id
   name   = "${var.project}-${var.environment}-alb-sg"
@@ -172,22 +173,49 @@ resource "aws_security_group" "alb_sg" {
   }
 }
 
-resource "aws_security_group" "app_sg" {
+# Bastion SG
+resource "aws_security_group" "bastion_sg" {
   vpc_id = aws_vpc.main.id
-  name   = "${var.project}-${var.environment}-app-sg"
-
-  ingress {
-    from_port   = 8080
-    to_port     = 8080
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  name   = "${var.project}-${var.environment}-bastion-sg"
 
   ingress {
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"] # restrict to your IP ideally
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project}-${var.environment}-bastion-sg"
+  }
+}
+
+# App SG (only ALB + Bastion)
+resource "aws_security_group" "app_sg" {
+  vpc_id = aws_vpc.main.id
+  name   = "${var.project}-${var.environment}-app-sg"
+
+  # ALB -> App
+  ingress {
+    from_port       = 8080
+    to_port         = 8080
+    protocol        = "tcp"
+    security_groups = [aws_security_group.alb_sg.id]
+  }
+
+  # Bastion -> App (SSH)
+  ingress {
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
+    security_groups = [aws_security_group.bastion_sg.id]
   }
 
   egress {
@@ -271,7 +299,6 @@ resource "aws_iam_role" "app_role" {
   })
 }
 
-# Inline policy for S3
 resource "aws_iam_role_policy" "app_s3_policy" {
   name   = "${var.project}-${var.environment}-app-s3-policy"
   role   = aws_iam_role.app_role.id
@@ -293,7 +320,6 @@ resource "aws_iam_role_policy" "app_s3_policy" {
   })
 }
 
-# Inline policy for SSM (GitHub PAT)
 resource "aws_iam_role_policy" "app_ssm_policy" {
   name   = "${var.project}-${var.environment}-app-ssm-policy"
   role   = aws_iam_role.app_role.id
@@ -320,7 +346,63 @@ resource "aws_iam_instance_profile" "app_instance_profile" {
 # ------------------------
 # EC2 Instances
 # ------------------------
-# Scylla DB (private)
+# Bastion (public)
+resource "aws_instance" "bastion" {
+  ami                    = "ami-0bbdd8c17ed981ef9"
+  instance_type          = "t2.micro"
+  subnet_id              = aws_subnet.public_a.id
+  vpc_security_group_ids = [aws_security_group.bastion_sg.id]
+  key_name               = "vmkey"
+
+  associate_public_ip_address = true
+
+  tags = { Name = "${var.project}-${var.environment}-bastion" }
+}
+
+# App (private, no public IP)
+resource "aws_instance" "app" {
+  ami                    = "ami-0bbdd8c17ed981ef9"
+  instance_type          = var.app_instance_type
+  subnet_id              = aws_subnet.private_a.id
+  vpc_security_group_ids = [aws_security_group.app_sg.id]
+  key_name               = "vmkey"
+  iam_instance_profile   = aws_iam_instance_profile.app_instance_profile.name
+  associate_public_ip_address = false
+
+  root_block_device {
+    volume_size = 30
+    volume_type = "gp3"
+  }
+
+  depends_on = [aws_route_table_association.private_assoc_a]
+
+  connection {
+    type                = "ssh"
+    user                = "ubuntu"
+    private_key         = file(var.private_key_path)
+    host                = self.private_ip
+    bastion_host        = aws_instance.bastion.public_ip
+    bastion_user        = "ubuntu"
+    bastion_private_key = file(var.private_key_path)
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "sudo apt-get update -y",
+      "sudo apt-get install -y unzip curl",
+      "curl 'https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip' -o 'awscliv2.zip'",
+      "unzip -o awscliv2.zip",
+      "sudo ./aws/install",
+      "aws s3 cp s3://jenkinsbackup085/setup.sh /home/ubuntu/setup.sh",
+      "chmod +x /home/ubuntu/setup.sh",
+      "bash /home/ubuntu/setup.sh"
+    ]
+  }
+
+  tags = { Name = "${var.project}-${var.environment}-app" }
+}
+
+# Scylla (private, via Bastion)
 resource "aws_instance" "scylla" {
   ami                    = "ami-0bbdd8c17ed981ef9"
   instance_type          = var.scylla_instance_type
@@ -335,7 +417,7 @@ resource "aws_instance" "scylla" {
     user                = "ubuntu"
     private_key         = file(var.private_key_path)
     host                = self.private_ip
-    bastion_host        = aws_instance.app.public_ip
+    bastion_host        = aws_instance.bastion.public_ip
     bastion_user        = "ubuntu"
     bastion_private_key = file(var.private_key_path)
   }
@@ -353,7 +435,7 @@ resource "aws_instance" "scylla" {
   }
 }
 
-# Redis (private)
+# Redis (private, via Bastion)
 resource "aws_instance" "redis" {
   ami                    = "ami-0bbdd8c17ed981ef9"
   instance_type          = var.redis_instance_type
@@ -368,7 +450,7 @@ resource "aws_instance" "redis" {
     user                = "ubuntu"
     private_key         = file(var.private_key_path)
     host                = self.private_ip
-    bastion_host        = aws_instance.app.public_ip
+    bastion_host        = aws_instance.bastion.public_ip
     bastion_user        = "ubuntu"
     bastion_private_key = file(var.private_key_path)
   }
@@ -382,46 +464,6 @@ resource "aws_instance" "redis" {
       "sudo usermod -aG docker ubuntu",
       "sudo docker rm -f redis || true",
       "sudo docker run -d --name redis -p 6379:6379 redis:latest"
-    ]
-  }
-}
-
-# App EC2 (public, also bastion)
-resource "aws_instance" "app" {
-  ami                    = "ami-0bbdd8c17ed981ef9"
-  instance_type          = var.app_instance_type
-  subnet_id              = aws_subnet.public_a.id
-  vpc_security_group_ids = [aws_security_group.app_sg.id]
-  key_name               = "vmkey"
-  iam_instance_profile   = aws_iam_instance_profile.app_instance_profile.name
-
-  root_block_device {
-    volume_size = 30
-    volume_type = "gp3"
-  }
-
-  depends_on = [aws_route_table_association.public_assoc_a]
-
-  connection {
-    type        = "ssh"
-    user        = "ubuntu"
-    private_key = file(var.private_key_path)
-    host        = self.public_ip
-  }
-
-  provisioner "remote-exec" {
-    inline = [
-      "sudo apt-get update -y",
-      "sudo apt-get install -y unzip curl",
-
-      "curl 'https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip' -o 'awscliv2.zip'",
-      "unzip -o awscliv2.zip",
-      "sudo ./aws/install",
-
-      "aws s3 cp s3://jenkinsbackup085/setup.sh /home/ubuntu/setup.sh",
-
-      "chmod +x /home/ubuntu/setup.sh",
-      "bash /home/ubuntu/setup.sh"
     ]
   }
 }
